@@ -98,6 +98,20 @@ class GuidanceTarget(FrozenModel):
     roll_deg: float | None = None
     vertical_speed_fpm: float | None = None
 
+    @field_validator(
+        "heading_deg",
+        "airspeed_kt",
+        "altitude_ft",
+        "pitch_deg",
+        "roll_deg",
+        "vertical_speed_fpm",
+    )
+    @classmethod
+    def finite_targets(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("Guidance targets must be finite")
+        return value
+
 
 class FlightGuidanceCommand(FrozenModel):
     command_id: str = Field(default_factory=lambda: str(uuid4()))
@@ -105,6 +119,21 @@ class FlightGuidanceCommand(FrozenModel):
     reason: str
     source_rule_id: str
     sop_step_id: str | None = None
+    phase: str | None = None
+    source: str = "cognition"
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    simulator_time_s: float | None = None
+    valid_for_s: float = Field(default=2.0, gt=0.0, le=3600.0)
+    valid: bool = True
+    aircraft_id: str | None = None
+    aircraft_identity_token: str | None = None
+
+    @field_validator("simulator_time_s")
+    @classmethod
+    def finite_command_time(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("Guidance simulator time must be finite")
+        return value
 
 
 class ControlOutput(FrozenModel):

@@ -7,12 +7,15 @@ from .models import (
     PaperDiscreteControlLawModel,
     ReplayControlModel,
 )
+from .guidance import CognitiveTargetHold, GuidanceValidityError
 
 __all__ = [
     "CascadedPidControlModel",
+    "CognitiveTargetHold",
     "ControlModel",
     "DirectControlModel",
     "ExternalControlModelAdapter",
+    "GuidanceValidityError",
     "NullControlModel",
     "PaperDiscreteControlLawModel",
     "ReplayControlModel",
