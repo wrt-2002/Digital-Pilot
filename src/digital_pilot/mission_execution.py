@@ -28,6 +28,7 @@ from digital_pilot.full_mission import (
     FullMissionConfig,
     FullMissionResult,
     FullMissionStateMachine,
+    MissionControlModel,
     MissionPhaseState,
 )
 from digital_pilot.provenance import FlightSceneBaseline, FlightWriteAuthorization
@@ -96,6 +97,7 @@ class FullMissionExecutor:
         audit: JsonlMissionAudit,
         *,
         sample_hz: float = 10.0,
+        controller: MissionControlModel | None = None,
     ) -> None:
         if not 2.0 <= sample_hz <= 20.0:
             raise ValueError("Full-mission sample rate must be within 2..20 Hz")
@@ -109,7 +111,7 @@ class FullMissionExecutor:
         self.audit = audit
         self.sample_period_s = 1.0 / sample_hz
         self.machine = FullMissionStateMachine(config)
-        self.controller = ClosedLoopMissionController(config)
+        self.controller = controller or ClosedLoopMissionController(config)
         self.cognition = CognitiveMissionCoordinator()
         self.control_writes = 0
         self.discrete_writes = 0

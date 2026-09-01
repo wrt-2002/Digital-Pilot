@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
+from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
+from digital_pilot.control.mission import HessMissionController
 from digital_pilot.flight_control import (
     ControlledFlightXpcGateway,
     FlightAuthorityState,
@@ -19,6 +21,7 @@ from digital_pilot.full_mission import (
     CognitiveMissionCoordinator,
     FullMissionConfig,
     FullMissionStateMachine,
+    MissionGuidance,
     MissionPhaseState,
     MissionWaypoint,
     RateLimitedPid,
@@ -114,6 +117,63 @@ def _scene() -> FlightSceneBaseline:
         operator_monitoring=True,
         emergency_stop_method="local runner emergency stop",
     )
+
+
+def _hess_mission_controller() -> HessMissionController:
+    manifest = HessModelManifest.load(
+        Path("configs/control_models/hess/manifest.yaml")
+    )
+    parameters = manifest.resolve_parameters(
+        profile_id="test-pilot",
+        profile_version="1.0.0",
+        skill_level="experienced",
+    )
+    return HessMissionController(
+        _config(),
+        parameters,
+        HessPitchMapping(pitch_gain_ratio_per_n=0.1, pitch_sign=1.0),
+    )
+
+
+def test_mission_guidance_bridges_to_bound_cognitive_command() -> None:
+    snapshot = _snapshot()
+    guidance = MissionGuidance(
+        phase=MissionPhaseState.CLIMB,
+        target_heading_deg=74.0,
+        target_airspeed_kt=70.0,
+        target_altitude_ft=3000.0,
+        target_pitch_deg=7.0,
+        target_roll_deg=0.0,
+        target_throttle=1.0,
+        route_waypoint_id="return.outbound",
+        source_rule_id="mission.cykf08.climb",
+    )
+
+    command = guidance.to_flight_guidance(snapshot, valid_for_s=0.5)
+
+    assert command.phase == MissionPhaseState.CLIMB.value
+    assert command.source_rule_id == guidance.source_rule_id
+    assert command.target.pitch_deg == 7.0
+    assert command.target.heading_deg == 74.0
+    assert command.aircraft_id == snapshot.aircraft_id
+    assert command.aircraft_identity_token == snapshot.aircraft_identity_token
+    assert command.simulator_time_s == snapshot.simulator_time_s
+    assert command.valid_for_s == 0.5
+
+
+def test_full_mission_state_machine_accepts_hess_pitch_controller() -> None:
+    machine = FullMissionStateMachine(_config())
+
+    step = machine.step(_snapshot(), _hess_mission_controller(), 0.1)
+
+    assert step.control.control_model_id == "hess"
+    assert step.control.metadata["axis_ownership"] == {
+        "pitch": "hess",
+        "roll": "cykf08_closed_loop_v1",
+        "yaw": "cykf08_closed_loop_v1",
+        "throttle": "cykf08_closed_loop_v1",
+    }
+    assert step.control.metadata["mission_phase"] == step.phase.value
 
 
 def _authorization(run_id: str = "20260825-200000") -> FlightWriteAuthorization:

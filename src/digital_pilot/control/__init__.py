@@ -1,6 +1,7 @@
 from .guidance import CognitiveTargetHold, GuidanceValidityError
 from .hess import HessCalibrationError, HessControlModel, ShadowCompareControlModel
 from .hess_config import HessParameters, HessPitchMapping
+from .mission import HessMissionController
 from .models import (
     CascadedPidControlModel,
     ControlModel,
@@ -20,6 +21,7 @@ __all__ = [
     "GuidanceValidityError",
     "HessCalibrationError",
     "HessControlModel",
+    "HessMissionController",
     "HessParameters",
     "HessPitchMapping",
     "NullControlModel",

@@ -4,13 +4,19 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import uuid4
 
 import yaml
 from pydantic import Field, model_validator
 
-from digital_pilot.types import AircraftStateSnapshot, ControlOutput, FrozenModel
+from digital_pilot.types import (
+    AircraftStateSnapshot,
+    ControlOutput,
+    FlightGuidanceCommand,
+    FrozenModel,
+    GuidanceTarget,
+)
 
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -642,6 +648,34 @@ class MissionGuidance(FrozenModel):
     route_waypoint_id: str | None = None
     source_rule_id: str
 
+    def to_flight_guidance(
+        self,
+        snapshot: AircraftStateSnapshot,
+        *,
+        valid_for_s: float,
+    ) -> FlightGuidanceCommand:
+        """Bind mission semantics to the exact aircraft-state sample that produced them."""
+
+        return FlightGuidanceCommand(
+            target=GuidanceTarget(
+                heading_deg=self.target_heading_deg,
+                airspeed_kt=self.target_airspeed_kt,
+                altitude_ft=self.target_altitude_ft,
+                pitch_deg=self.target_pitch_deg,
+                roll_deg=self.target_roll_deg,
+            ),
+            reason=f"full-mission guidance for {self.phase.value}",
+            source_rule_id=self.source_rule_id,
+            sop_step_id=self.route_waypoint_id,
+            phase=self.phase.value,
+            source="full_mission_cognition",
+            created_at=snapshot.timestamp,
+            simulator_time_s=snapshot.simulator_time_s,
+            valid_for_s=valid_for_s,
+            aircraft_id=snapshot.aircraft_id,
+            aircraft_identity_token=snapshot.aircraft_identity_token,
+        )
+
 
 class CognitiveMissionTrace(FrozenModel):
     trace_id: str
@@ -904,6 +938,19 @@ class ClosedLoopMissionController:
         )
 
 
+class MissionControlModel(Protocol):
+    """Small seam between mission semantics and continuous control."""
+
+    def reset(self) -> None: ...
+
+    def compute(
+        self,
+        guidance: MissionGuidance,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float,
+    ) -> ControlOutput: ...
+
+
 class FullMissionStateMachine:
     def __init__(
         self,
@@ -950,7 +997,7 @@ class FullMissionStateMachine:
     def step(
         self,
         snapshot: AircraftStateSnapshot,
-        controller: ClosedLoopMissionController,
+        controller: MissionControlModel,
         dt_s: float,
         *,
         phase_actions_verified: bool = True,
