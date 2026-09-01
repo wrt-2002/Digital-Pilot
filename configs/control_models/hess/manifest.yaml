@@ -1,0 +1,66 @@
+control_model_id: hess
+version: "1.0.0"
+source_implementation: digital_pilot_platform/pilot/hess_pilot.py
+source_license: MIT
+validation_status: offline_shadow_only_uncalibrated
+supported_aircraft: [xplane11.laminar.c172sp.steam]
+supported_tasks: [takeoff, climb, cruise, descent, approach]
+input_schema: FlightGuidanceCommand+AircraftStateSnapshot+dt/v2
+output_schema: ControlOutput/v1
+timing_model: fixed_control_loop
+axis_ownership: {pitch: hess, roll: legacy, yaw: legacy, throttle: legacy}
+parameter_sources:
+  model_structure: paper_defined
+  skill_directions: document_recommended
+  numeric_values: engineering_initialization
+parameters:
+  skill_mode: nominal
+  skill_level: 0.5
+  tau0_s: 0.18
+  tau1_s: 0.10
+  ke: 8.0
+  kedot: 6.0
+  sigma_mode: logistic_blend
+  sigma_threshold: 0.035
+  sigma_beta: 80.0
+  k1: 0.12
+  t1_s: 0.10
+  k2_true: 0.20
+  t2_true_s: 0.35
+  alpha_m: 1.0
+  delta_t2_s: 0.0
+  internal_model_k: 2
+  neuromuscular_frequency_rad_s: 10.0
+  neuromuscular_damping: 0.707
+  remnant_rms_n: 0.012
+  remnant_bandwidth_hz: 1.5
+  remnant_seed: 42
+  error_rate_method: low_pass_filtered_derivative
+  error_rate_filter_cutoff_hz: 3.0
+  yde_gain: 1.0
+  max_pilot_output_n: 1.5
+skill_endpoints:
+  expert:
+    tau0_multiplier: 0.8
+    tau1_multiplier: 0.8
+    kedot_multiplier: 1.25
+    sigma_threshold_multiplier: 0.75
+    alpha_m: 0.98
+    delta_t2_s: 0.01
+    remnant_rms_n: 0.006
+  novice:
+    tau0_multiplier: 1.2
+    tau1_multiplier: 1.2
+    kedot_multiplier: 0.70
+    sigma_threshold_multiplier: 1.35
+    alpha_m: 0.78
+    delta_t2_s: 0.12
+    remnant_rms_n: 0.025
+xplane_pitch_mapping:
+  pitch_gain_ratio_per_n: null
+  pitch_sign: null
+  pitch_bias: 0.0
+  pitch_deadzone_n: 0.0
+  pitch_limit: 0.30
+  pitch_rate_limit_per_s: null
+
