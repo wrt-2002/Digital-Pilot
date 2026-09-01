@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from pathlib import Path
 from typing import Literal
 
+import yaml
 from pydantic import Field, field_validator, model_validator
 
 from digital_pilot.types import FrozenModel
@@ -115,3 +117,129 @@ class HessPitchMapping(FrozenModel):
     @property
     def calibrated(self) -> bool:
         return self.pitch_gain_ratio_per_n is not None and self.pitch_sign is not None
+
+    @property
+    def configuration_hash(self) -> str:
+        material = json.dumps(self.model_dump(mode="json"), sort_keys=True).encode()
+        return hashlib.sha256(material).hexdigest()
+
+
+class HessSkillEndpoint(FrozenModel):
+    tau0_multiplier: float = Field(gt=0.0)
+    tau1_multiplier: float = Field(gt=0.0)
+    kedot_multiplier: float = Field(ge=0.0)
+    sigma_threshold_multiplier: float = Field(gt=0.0)
+    alpha_m: float = Field(gt=0.0, le=2.0)
+    delta_t2_s: float = Field(ge=-1.0, le=1.0)
+    remnant_rms_n: float = Field(ge=0.0)
+
+
+class HessSkillEndpoints(FrozenModel):
+    expert: HessSkillEndpoint
+    novice: HessSkillEndpoint
+
+
+class HessManifestParameters(FrozenModel):
+    skill_mode: Literal["expert", "nominal", "novice", "custom", "continuous"]
+    skill_level: float = Field(ge=0.0, le=1.0)
+    tau0_s: float
+    tau1_s: float
+    ke: float
+    kedot: float
+    sigma_mode: Literal["hard_switch", "logistic_blend"]
+    sigma_threshold: float
+    sigma_beta: float
+    k1: float
+    t1_s: float
+    k2_true: float
+    t2_true_s: float
+    alpha_m: float
+    delta_t2_s: float
+    internal_model_k: int
+    neuromuscular_frequency_rad_s: float
+    neuromuscular_damping: float
+    remnant_rms_n: float
+    remnant_bandwidth_hz: float
+    remnant_seed: int
+    error_rate_method: Literal[
+        "backward_difference", "low_pass_filtered_derivative"
+    ]
+    error_rate_filter_cutoff_hz: float
+    yde_gain: float
+    max_pilot_output_n: float
+
+
+class HessParameterSources(FrozenModel):
+    model_structure: Literal["paper_defined"]
+    skill_directions: Literal["document_recommended"]
+    numeric_values: Literal["engineering_initialization"]
+
+
+class HessAxisOwnership(FrozenModel):
+    pitch: Literal["hess"]
+    roll: Literal["legacy"]
+    yaw: Literal["legacy"]
+    throttle: Literal["legacy"]
+
+
+class HessModelManifest(FrozenModel):
+    control_model_id: Literal["hess"]
+    version: str
+    source_implementation: str
+    source_license: Literal["MIT"]
+    validation_status: Literal["offline_shadow_only_uncalibrated"]
+    supported_aircraft: tuple[str, ...]
+    supported_tasks: tuple[str, ...]
+    input_schema: str
+    output_schema: str
+    timing_model: Literal["fixed_control_loop"]
+    axis_ownership: HessAxisOwnership
+    parameter_sources: HessParameterSources
+    parameters: HessManifestParameters
+    skill_endpoints: HessSkillEndpoints
+    xplane_pitch_mapping: HessPitchMapping
+
+    @classmethod
+    def load(cls, path: Path) -> HessModelManifest:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ValueError("Hess manifest must be a YAML mapping")
+        return cls.model_validate(raw)
+
+    def resolve_parameters(
+        self,
+        *,
+        profile_id: str,
+        profile_version: str,
+        skill_level: str,
+    ) -> HessParameters:
+        base = self.parameters
+        values = base.model_dump(exclude={"skill_mode"})
+        if skill_level in {"experienced", "novice"}:
+            endpoint = (
+                self.skill_endpoints.expert
+                if skill_level == "experienced"
+                else self.skill_endpoints.novice
+            )
+            values.update(
+                {
+                    "skill_level": 1.0 if skill_level == "experienced" else 0.0,
+                    "tau0_s": base.tau0_s * endpoint.tau0_multiplier,
+                    "tau1_s": base.tau1_s * endpoint.tau1_multiplier,
+                    "kedot": base.kedot * endpoint.kedot_multiplier,
+                    "sigma_threshold": (
+                        base.sigma_threshold * endpoint.sigma_threshold_multiplier
+                    ),
+                    "alpha_m": endpoint.alpha_m,
+                    "delta_t2_s": endpoint.delta_t2_s,
+                    "remnant_rms_n": endpoint.remnant_rms_n,
+                }
+            )
+        values.update(
+            {
+                "controller_version": self.version,
+                "profile_id": profile_id,
+                "profile_version": profile_version,
+            }
+        )
+        return HessParameters.model_validate(values)

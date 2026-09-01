@@ -61,6 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int)
     run.add_argument("--duration-s", type=float)
     run.add_argument("--sample-hz", type=float, default=10.0)
+    run.add_argument(
+        "--control-model",
+        choices=("legacy", "cascaded_pid", "hess", "shadow_compare"),
+        default="cascaded_pid",
+    )
+    run.add_argument("--hess-pitch-gain-ratio-per-n", type=float)
+    run.add_argument("--hess-pitch-sign", type=float, choices=(-1.0, 1.0))
     return parser
 
 
@@ -82,6 +89,10 @@ async def async_main(args: argparse.Namespace) -> int:
         args.seed,
         args.duration_s,
         args.sample_hz,
+        args.control_model,
+        "1.0.0",
+        args.hess_pitch_gain_ratio_per_n,
+        args.hess_pitch_sign,
     )
     try:
         manifest, workload, summary_path = await runtime.run()

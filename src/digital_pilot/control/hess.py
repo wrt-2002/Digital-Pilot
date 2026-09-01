@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any
 
@@ -46,6 +47,9 @@ class HessControlModel(BaseControlModel):
         self.mapping = mapping
         self.legacy = legacy
         self.version = parameters.controller_version
+        self.configuration_hash = hashlib.sha256(
+            f"{parameters.configuration_hash}:{mapping.configuration_hash}".encode()
+        ).hexdigest()
         self.core = HessPilotCore(parameters)
         self._previous_pitch_ratio: float | None = None
         self._last_aircraft_id: str | None = None
@@ -91,7 +95,7 @@ class HessControlModel(BaseControlModel):
             throttle=legacy_output.throttle,
             metadata={
                 "controller_version": self.version,
-                "controller_config_hash": self.parameters.configuration_hash,
+                "controller_config_hash": self.configuration_hash,
                 "pilot_profile_id": self.parameters.profile_id,
                 "pilot_profile_version": self.parameters.profile_version,
                 "source_command_id": command.command_id,

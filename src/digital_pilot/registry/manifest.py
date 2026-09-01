@@ -20,6 +20,7 @@ class ModelRunManifest(BaseModel):
     production_rule_set_hash: str
     control_model_id: str
     control_model_version: str
+    control_model_config_hash: str
     pilot_profile_id: str
     pilot_profile_version: str = "unknown"
     mission_id: str

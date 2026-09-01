@@ -54,4 +54,10 @@ class DynamicControlCognitiveLoop:
             reason="configured take-off shadow target",
             source_rule_id="tasks.takeoff.dynamic_control",
             sop_step_id="takeoff.shadow_control",
+            phase="TAKEOFF",
+            source="dynamic_control_cognition",
+            created_at=snapshot.timestamp,
+            simulator_time_s=snapshot.simulator_time_s,
+            aircraft_id=snapshot.aircraft_id,
+            aircraft_identity_token=snapshot.aircraft_identity_token,
         )

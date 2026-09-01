@@ -23,7 +23,10 @@ from digital_pilot.cognition.production import (
 )
 from digital_pilot.cognition.situation import SituationAwarenessModel
 from digital_pilot.config.loader import ProjectConfig
-from digital_pilot.control.models import CascadedPidControlModel
+from digital_pilot.control.factory import ControlSelection, build_control_model
+from digital_pilot.control.guidance import CognitiveTargetHold
+from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
+from digital_pilot.control.models import CascadedPidControlModel, ControlModel
 from digital_pilot.mission.sop import SopEngine
 from digital_pilot.motor.module import (
     ContinuousActionExecutor,
@@ -80,6 +83,10 @@ class DigitalPilotRuntime:
         random_seed: int | None = None,
         duration_s: float | None = None,
         sample_hz: float = 10.0,
+        control_model_id: str = "cascaded_pid",
+        control_model_version: str = "1.0.0",
+        hess_pitch_gain_ratio_per_n: float | None = None,
+        hess_pitch_sign: float | None = None,
     ) -> None:
         self.project_root = project_root
         self.output_root = output_root
@@ -94,6 +101,10 @@ class DigitalPilotRuntime:
             10.0 if duration_s is None and state_source == "xpc" else duration_s or 0.0
         )
         self.sample_hz = sample_hz
+        self.control_model_id = control_model_id
+        self.control_model_version = control_model_version
+        self.hess_pitch_gain_ratio_per_n = hess_pitch_gain_ratio_per_n
+        self.hess_pitch_sign = hess_pitch_sign
         self.motor: MotorModule | None = None
 
     async def run(self) -> tuple[ModelRunManifest, WorkloadReport, Path]:
@@ -104,6 +115,8 @@ class DigitalPilotRuntime:
             random_seed=self.random_seed,
             duration_s=self.duration_s,
             sample_hz=self.sample_hz,
+            control_model_id=self.control_model_id,
+            control_model_version=self.control_model_version,
         )
         aircraft = AircraftRegistry().load(
             self.project_root / "configs" / "aircraft" / config.aircraft_id
@@ -127,6 +140,23 @@ class DigitalPilotRuntime:
         )
         effective_seed = (
             config.random_seed if config.random_seed is not None else profile.random_seed
+        )
+        base_gains = aircraft.control_parameters["models"]["cascaded_pid"]
+        legacy_parameters = {
+            "pitch_kp": float(base_gains["pitch_kp"])
+            * profile.control_gain_profile.get("pitch", 1.0),
+            "roll_kp": float(base_gains["roll_kp"])
+            * profile.control_gain_profile.get("roll", 1.0),
+            "heading_kp": float(base_gains["heading_kp"])
+            * profile.control_gain_profile.get("yaw", 1.0),
+        }
+        legacy_control = CascadedPidControlModel(legacy_parameters)
+        control, control_model_config_hash = self._build_control_model(
+            config.control_model_id,
+            legacy_control,
+            profile.pilot_profile_id,
+            profile.version,
+            profile.skill_level,
         )
         rule_repository = YamlProductionRuleRepository(
             self.project_root / "configs" / "production_rules"
@@ -152,6 +182,7 @@ class DigitalPilotRuntime:
             production_rule_set_hash=rule_set.content_hash,
             control_model_id=config.control_model_id,
             control_model_version=config.control_model_version,
+            control_model_config_hash=control_model_config_hash,
             pilot_profile_id=profile.pilot_profile_id,
             pilot_profile_version=profile.version,
             mission_id=mission.mission_id,
@@ -159,7 +190,10 @@ class DigitalPilotRuntime:
             software_version=__version__,
             random_seed=effective_seed,
             configuration_hash=hashlib.sha256(
-                f"{config.configuration_hash}:{aircraft.content_hash}".encode()
+                (
+                    f"{config.configuration_hash}:{aircraft.content_hash}:"
+                    f"{control_model_config_hash}"
+                ).encode()
             ).hexdigest(),
             run_mode=mode,
             state_source=self.state_source,
@@ -317,18 +351,42 @@ class DigitalPilotRuntime:
                 payload=guidance.model_dump(mode="json"),
             )
         )
-        base_gains = aircraft.control_parameters["models"]["cascaded_pid"]
-        control = CascadedPidControlModel(
-            {
-                "pitch_kp": float(base_gains["pitch_kp"])
-                * profile.control_gain_profile.get("pitch", 1.0),
-                "roll_kp": float(base_gains["roll_kp"])
-                * profile.control_gain_profile.get("roll", 1.0),
-                "heading_kp": float(base_gains["heading_kp"])
-                * profile.control_gain_profile.get("yaw", 1.0),
-            }
+        held_guidance = CognitiveTargetHold().step(
+            snapshot,
+            guidance,
+            current_phase=guidance.phase,
         )
-        control_output = control.compute(guidance, snapshot)
+        control_output = control.compute(held_guidance, snapshot, 1.0 / self.sample_hz)
+        if control_output.control_model_id == "hess":
+            telemetry.emit(
+                TelemetryEvent(
+                    run_id=manifest.run_id,
+                    event_type="control.hess",
+                    module="hess_control_model",
+                    payload=control_output.metadata,
+                )
+            )
+        elif control_output.control_model_id == "shadow_compare":
+            telemetry.emit(
+                TelemetryEvent(
+                    run_id=manifest.run_id,
+                    event_type="control.shadow_compare",
+                    module="control_model",
+                    payload=control_output.metadata,
+                )
+            )
+            hess_output = control_output.metadata.get("hess_output")
+            if isinstance(hess_output, dict):
+                hess_metadata = hess_output.get("metadata")
+                if isinstance(hess_metadata, dict):
+                    telemetry.emit(
+                        TelemetryEvent(
+                            run_id=manifest.run_id,
+                            event_type="control.hess",
+                            module="hess_control_model",
+                            payload=hess_metadata,
+                        )
+                    )
         telemetry.emit(
             TelemetryEvent(
                 run_id=manifest.run_id,
@@ -423,6 +481,7 @@ class DigitalPilotRuntime:
                     "skill_diagnostic": diagnostic.model_dump(mode="json"),
                     "event_count": len(memory.events),
                     "simulator_writes": 0,
+                    "controller": config.control_model_id,
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -430,6 +489,51 @@ class DigitalPilotRuntime:
             encoding="utf-8",
         )
         return manifest, workload, summary_path
+
+    def _build_control_model(
+        self,
+        model_id: str,
+        legacy: ControlModel,
+        profile_id: str,
+        profile_version: str,
+        skill_level: str,
+    ) -> tuple[ControlModel, str]:
+        if model_id in {"legacy", "cascaded_pid"}:
+            material = json.dumps(
+                getattr(legacy, "parameters", {}), sort_keys=True
+            ).encode()
+            return legacy, hashlib.sha256(material).hexdigest()
+        if model_id not in {"hess", "shadow_compare"}:
+            raise ValueError(f"Unsupported control model: {model_id}")
+        manifest = HessModelManifest.load(
+            self.project_root / "configs" / "control_models" / "hess" / "manifest.yaml"
+        )
+        parameters = manifest.resolve_parameters(
+            profile_id=profile_id,
+            profile_version=profile_version,
+            skill_level=skill_level,
+        )
+        mapping_updates: dict[str, float] = {}
+        if self.hess_pitch_gain_ratio_per_n is not None:
+            mapping_updates["pitch_gain_ratio_per_n"] = self.hess_pitch_gain_ratio_per_n
+        if self.hess_pitch_sign is not None:
+            mapping_updates["pitch_sign"] = self.hess_pitch_sign
+        mapping = HessPitchMapping.model_validate(
+            {**manifest.xplane_pitch_mapping.model_dump(), **mapping_updates}
+        )
+        selection: ControlSelection = (
+            "hess" if model_id == "hess" else "shadow_compare"
+        )
+        control = build_control_model(
+            selection=selection,
+            legacy=legacy,
+            hess_parameters=parameters,
+            hess_mapping=mapping,
+        )
+        config_hash = hashlib.sha256(
+            f"{parameters.configuration_hash}:{mapping.configuration_hash}".encode()
+        ).hexdigest()
+        return control, config_hash
 
     def emergency_stop(self, reason: str) -> None:
         if self.motor is not None:
