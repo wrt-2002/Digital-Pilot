@@ -181,6 +181,43 @@ def test_authority_conflict_emergency_stop_and_control_fallback() -> None:
     assert result.metadata["fallback_from"] == "external_adapter"
 
 
+def test_control_layer_keeps_two_argument_model_compatibility() -> None:
+    class LegacyTwoArgumentModel:
+        control_model_id = "legacy_two_argument"
+        version = "1.0.0"
+
+        def compute(
+            self,
+            command: FlightGuidanceCommand,
+            snapshot: AircraftStateSnapshot,
+        ) -> object:
+            del command, snapshot
+            from digital_pilot.types import ControlOutput
+
+            return ControlOutput(
+                control_model_id=self.control_model_id,
+                pitch=0.1,
+                roll=0.0,
+                yaw=0.0,
+            )
+
+    registry = ControlModelRegistry()
+    registry.register(LegacyTwoArgumentModel())  # type: ignore[arg-type]
+    output = ControlModelLayer(registry).compute(
+        "legacy_two_argument",
+        "1.0.0",
+        FlightGuidanceCommand(
+            target=GuidanceTarget(pitch_deg=1.0),
+            reason="compatibility",
+            source_rule_id="test",
+        ),
+        _snapshot(1, 1.0),
+        dt_s=0.1,
+    )
+
+    assert output.control_model_id == "legacy_two_argument"
+
+
 class _BrokenSink:
     def emit(self, event: TelemetryEvent) -> None:
         del event

@@ -182,6 +182,9 @@ class _ConstantLegacyControl:
     limitations = ("test fixture",)
     validation_status = "shadow_only"
 
+    def __init__(self) -> None:
+        self.calls = 0
+
     def compute(
         self,
         command: FlightGuidanceCommand,
@@ -189,6 +192,7 @@ class _ConstantLegacyControl:
         dt_s: float | None = None,
     ) -> ControlOutput:
         del command, snapshot, dt_s
+        self.calls += 1
         return ControlOutput(
             control_model_id=self.control_model_id,
             pitch=0.9,
@@ -367,6 +371,39 @@ def test_control_factory_keeps_legacy_default_and_builds_shadow_compare() -> Non
     assert output.metadata["simulator_write_authorized"] is False
     assert output.metadata["legacy_output"]["control_model_id"] == "legacy_test"
     assert output.metadata["hess_output"]["control_model_id"] == "hess"
+    assert legacy.calls == 1
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("pitch_gain_ratio_per_n", float("inf")),
+        ("pitch_bias", float("nan")),
+        ("pitch_deadzone_n", float("inf")),
+        ("pitch_limit", float("inf")),
+        ("pitch_rate_limit_per_s", float("inf")),
+    ],
+)
+def test_hess_pitch_mapping_rejects_non_finite_values(field: str, value: float) -> None:
+    values = _mapping().model_dump()
+    values[field] = value
+
+    with pytest.raises(ValueError, match="finite"):
+        HessPitchMapping.model_validate(values)
+
+
+@pytest.mark.parametrize(
+    "missing_field",
+    ["request_sequence", "simulator_time_s", "aircraft_identity_token"],
+)
+def test_held_target_rejects_loss_of_bound_snapshot_fields(missing_field: str) -> None:
+    hold = CognitiveTargetHold()
+    command = _command("intent", pitch_deg=5.0, simulator_time_s=1.0)
+    hold.step(_snapshot(1, 1.0), command, current_phase="CLIMB")
+    missing = _snapshot(2, 1.1).model_copy(update={missing_field: None})
+
+    with pytest.raises(GuidanceValidityError, match="disappeared"):
+        hold.step(missing, current_phase="CLIMB")
 
 
 def test_hess_control_modules_have_no_simulator_or_network_imports() -> None:

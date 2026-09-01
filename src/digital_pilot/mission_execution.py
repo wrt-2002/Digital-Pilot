@@ -393,6 +393,10 @@ class FullMissionExecutor:
         landing_debug: bool = False,
     ) -> None:
         reasons = []
+        if not isinstance(self.controller, ClosedLoopMissionController):
+            reasons.append(
+                "injected mission controller is not approved for controlled flight writes"
+            )
         if not authorization.valid or self.stage not in authorization.allowed_stages:
             reasons.append("RUN_ID-bound flight authorization is invalid")
         if authorization.aircraft_id != self.config.aircraft_id:

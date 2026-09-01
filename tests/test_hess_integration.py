@@ -90,3 +90,28 @@ async def test_hess_runtime_without_mapping_fails_closed(tmp_path: Path) -> None
     with pytest.raises(HessCalibrationError, match="calibration"):
         await runtime.run()
 
+
+@pytest.mark.asyncio
+async def test_legacy_alias_records_canonical_controller_identity(tmp_path: Path) -> None:
+    manifest, _, _ = await DigitalPilotRuntime(
+        Path.cwd(), tmp_path, "fixture", control_model_id="legacy"
+    ).run()
+
+    assert manifest.control_model_id == "cascaded_pid"
+    assert manifest.control_model_version == "1.0.0"
+
+
+@pytest.mark.asyncio
+async def test_runtime_rejects_unresolved_controller_version(tmp_path: Path) -> None:
+    runtime = DigitalPilotRuntime(
+        Path.cwd(),
+        tmp_path,
+        "fixture",
+        control_model_id="hess",
+        control_model_version="99.0.0",
+        hess_pitch_gain_ratio_per_n=0.1,
+        hess_pitch_sign=1.0,
+    )
+
+    with pytest.raises(ValueError, match="version"):
+        await runtime.run()

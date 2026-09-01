@@ -67,7 +67,7 @@ from digital_pilot.telemetry import (
     JsonlTelemetry,
     TelemetryEvent,
 )
-from digital_pilot.types import AircraftStateSnapshot, RunMode
+from digital_pilot.types import AircraftStateSnapshot, ControlOutput, RunMode
 
 
 class DigitalPilotRuntime:
@@ -158,6 +158,11 @@ class DigitalPilotRuntime:
             profile.version,
             profile.skill_level,
         )
+        if config.control_model_version != control.version:
+            raise ValueError(
+                "Requested control model version "
+                f"{config.control_model_version} does not match resolved version {control.version}"
+            )
         rule_repository = YamlProductionRuleRepository(
             self.project_root / "configs" / "production_rules"
         )
@@ -180,8 +185,8 @@ class DigitalPilotRuntime:
             production_rule_set_id=rule_set.rule_set_id,
             production_rule_set_version=rule_set.version,
             production_rule_set_hash=rule_set.content_hash,
-            control_model_id=config.control_model_id,
-            control_model_version=config.control_model_version,
+            control_model_id=control.control_model_id,
+            control_model_version=control.version,
             control_model_config_hash=control_model_config_hash,
             pilot_profile_id=profile.pilot_profile_id,
             pilot_profile_version=profile.version,
@@ -342,59 +347,44 @@ class DigitalPilotRuntime:
             }
         }
         loop = DynamicControlCognitiveLoop(telemetry, manifest.run_id, takeoff_profile)
-        guidance = loop.step(snapshot)
-        telemetry.emit(
-            TelemetryEvent(
-                run_id=manifest.run_id,
-                event_type="guidance.command",
-                module="guidance",
-                payload=guidance.model_dump(mode="json"),
+        target_hold = CognitiveTargetHold()
+        last_cognitive_update_s: float | None = None
+        cognitive_update_period_s = max(0.5, 1.0 / self.sample_hz)
+        control_output: ControlOutput | None = None
+        for control_snapshot in snapshots:
+            current_time_s = (
+                control_snapshot.simulator_time_s
+                if control_snapshot.simulator_time_s is not None
+                else control_snapshot.timestamp.timestamp()
             )
-        )
-        held_guidance = CognitiveTargetHold().step(
-            snapshot,
-            guidance,
-            current_phase=guidance.phase,
-        )
-        control_output = control.compute(held_guidance, snapshot, 1.0 / self.sample_hz)
-        if control_output.control_model_id == "hess":
-            telemetry.emit(
-                TelemetryEvent(
-                    run_id=manifest.run_id,
-                    event_type="control.hess",
-                    module="hess_control_model",
-                    payload=control_output.metadata,
-                )
-            )
-        elif control_output.control_model_id == "shadow_compare":
-            telemetry.emit(
-                TelemetryEvent(
-                    run_id=manifest.run_id,
-                    event_type="control.shadow_compare",
-                    module="control_model",
-                    payload=control_output.metadata,
-                )
-            )
-            hess_output = control_output.metadata.get("hess_output")
-            if isinstance(hess_output, dict):
-                hess_metadata = hess_output.get("metadata")
-                if isinstance(hess_metadata, dict):
-                    telemetry.emit(
-                        TelemetryEvent(
-                            run_id=manifest.run_id,
-                            event_type="control.hess",
-                            module="hess_control_model",
-                            payload=hess_metadata,
-                        )
+            new_guidance = None
+            if (
+                last_cognitive_update_s is None
+                or current_time_s - last_cognitive_update_s >= cognitive_update_period_s
+            ):
+                new_guidance = loop.step(control_snapshot)
+                last_cognitive_update_s = current_time_s
+                telemetry.emit(
+                    TelemetryEvent(
+                        run_id=manifest.run_id,
+                        event_type="guidance.command",
+                        module="guidance",
+                        payload=new_guidance.model_dump(mode="json"),
                     )
-        telemetry.emit(
-            TelemetryEvent(
-                run_id=manifest.run_id,
-                event_type="control.output",
-                module="control_model",
-                payload=control_output.model_dump(mode="json"),
+                )
+            held_guidance = target_hold.step(
+                control_snapshot,
+                new_guidance,
+                current_phase="TAKEOFF",
             )
-        )
+            control_output = control.compute(
+                held_guidance,
+                control_snapshot,
+                1.0 / self.sample_hz,
+            )
+            self._emit_control_telemetry(telemetry, manifest.run_id, control_output)
+        assert control_output is not None
+        snapshot = snapshots[-1]
         for semantic_control, value, verification in (
             ("flight.pitch", control_output.pitch, "attitude.pitch_deg"),
             ("flight.roll", control_output.roll, "attitude.roll_deg"),
@@ -489,6 +479,51 @@ class DigitalPilotRuntime:
             encoding="utf-8",
         )
         return manifest, workload, summary_path
+
+    @staticmethod
+    def _emit_control_telemetry(
+        telemetry: CompositeTelemetry,
+        run_id: str,
+        control_output: ControlOutput,
+    ) -> None:
+        if control_output.control_model_id == "hess":
+            telemetry.emit(
+                TelemetryEvent(
+                    run_id=run_id,
+                    event_type="control.hess",
+                    module="hess_control_model",
+                    payload=control_output.metadata,
+                )
+            )
+        elif control_output.control_model_id == "shadow_compare":
+            telemetry.emit(
+                TelemetryEvent(
+                    run_id=run_id,
+                    event_type="control.shadow_compare",
+                    module="control_model",
+                    payload=control_output.metadata,
+                )
+            )
+            hess_output = control_output.metadata.get("hess_output")
+            if isinstance(hess_output, dict):
+                hess_metadata = hess_output.get("metadata")
+                if isinstance(hess_metadata, dict):
+                    telemetry.emit(
+                        TelemetryEvent(
+                            run_id=run_id,
+                            event_type="control.hess",
+                            module="hess_control_model",
+                            payload=hess_metadata,
+                        )
+                    )
+        telemetry.emit(
+            TelemetryEvent(
+                run_id=run_id,
+                event_type="control.output",
+                module="control_model",
+                payload=control_output.model_dump(mode="json"),
+            )
+        )
 
     def _build_control_model(
         self,

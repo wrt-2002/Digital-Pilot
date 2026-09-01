@@ -653,6 +653,7 @@ class MissionGuidance(FrozenModel):
         snapshot: AircraftStateSnapshot,
         *,
         valid_for_s: float,
+        pitch_reference_deg: float | None = None,
     ) -> FlightGuidanceCommand:
         """Bind mission semantics to the exact aircraft-state sample that produced them."""
 
@@ -661,7 +662,11 @@ class MissionGuidance(FrozenModel):
                 heading_deg=self.target_heading_deg,
                 airspeed_kt=self.target_airspeed_kt,
                 altitude_ft=self.target_altitude_ft,
-                pitch_deg=self.target_pitch_deg,
+                pitch_deg=(
+                    self.target_pitch_deg
+                    if pitch_reference_deg is None
+                    else pitch_reference_deg
+                ),
                 roll_deg=self.target_roll_deg,
             ),
             reason=f"full-mission guidance for {self.phase.value}",
@@ -829,6 +834,35 @@ class FullMissionResult(FrozenModel):
     reasons: tuple[str, ...] = ()
 
 
+def mission_pitch_reference(
+    config: FullMissionConfig,
+    guidance: MissionGuidance,
+    snapshot: AircraftStateSnapshot,
+) -> float:
+    """Resolve mission energy/altitude semantics into the pitch reference both controllers track."""
+
+    desired_pitch = guidance.target_pitch_deg
+    if guidance.phase in {
+        MissionPhaseState.INITIAL_CLIMB,
+        MissionPhaseState.CLIMB,
+        MissionPhaseState.GO_AROUND,
+    }:
+        speed_error = guidance.target_airspeed_kt - effective_airspeed_kt(snapshot)
+        desired_pitch -= speed_error * 0.15
+        return max(
+            config.targets.climb_pitch_min_deg,
+            min(config.targets.climb_pitch_max_deg, desired_pitch),
+        )
+    if guidance.phase in {MissionPhaseState.LEVEL_OFF, MissionPhaseState.CRUISE}:
+        if guidance.target_altitude_ft is None:
+            raise ValueError("Level-flight guidance requires a target altitude")
+        altitude_error = guidance.target_altitude_ft - _numeric(snapshot, "altitude.msl_ft")
+        vertical_speed = _numeric(snapshot, "vertical_speed.fpm")
+        desired_pitch += altitude_error * 0.01 - vertical_speed * 0.002
+        return max(-5.0, min(8.0, desired_pitch))
+    return desired_pitch
+
+
 class ClosedLoopMissionController:
     def __init__(self, config: FullMissionConfig) -> None:
         self.config = config
@@ -857,28 +891,11 @@ class ClosedLoopMissionController:
             self.roll.reset(self.roll.previous_output)
             self.yaw.reset(self.yaw.previous_output)
             self.throttle.reset(self.throttle.previous_output)
-        actual_pitch = _numeric(snapshot, "attitude.pitch_deg")
         actual_airspeed = effective_airspeed_kt(snapshot)
-        desired_pitch = guidance.target_pitch_deg
         speed_error = guidance.target_airspeed_kt - actual_airspeed
-        if guidance.phase in {
-            MissionPhaseState.INITIAL_CLIMB,
-            MissionPhaseState.CLIMB,
-            MissionPhaseState.GO_AROUND,
-        }:
-            desired_pitch -= speed_error * 0.15
-            desired_pitch = max(
-                self.config.targets.climb_pitch_min_deg,
-                min(self.config.targets.climb_pitch_max_deg, desired_pitch),
-            )
-        elif guidance.phase in {MissionPhaseState.LEVEL_OFF, MissionPhaseState.CRUISE}:
-            if guidance.target_altitude_ft is None:
-                raise ValueError("Level-flight guidance requires a target altitude")
-            altitude_error = guidance.target_altitude_ft - _numeric(snapshot, "altitude.msl_ft")
-            vertical_speed = _numeric(snapshot, "vertical_speed.fpm")
-            desired_pitch += altitude_error * 0.01 - vertical_speed * 0.002
-            desired_pitch = max(-5.0, min(8.0, desired_pitch))
-        pitch_error = desired_pitch - actual_pitch
+        pitch_error = mission_pitch_reference(self.config, guidance, snapshot) - _numeric(
+            snapshot, "attitude.pitch_deg"
+        )
         roll_error = guidance.target_roll_deg - _numeric(snapshot, "attitude.roll_deg")
         heading_error = wrapped_heading_error(
             guidance.target_heading_deg, _numeric(snapshot, "navigation.heading_deg")

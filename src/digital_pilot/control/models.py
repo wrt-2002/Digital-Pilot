@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Iterator
 from typing import Protocol
 
@@ -222,7 +223,14 @@ class ControlModelLayer:
     ) -> ControlOutput:
         model = self.registry.get(model_id, version)
         try:
-            return model.compute(command, snapshot, dt_s)
+            parameters = inspect.signature(model.compute).parameters.values()
+            accepts_timestep = any(
+                parameter.kind is inspect.Parameter.VAR_POSITIONAL
+                for parameter in parameters
+            ) or len(tuple(parameters)) >= 3
+            if dt_s is not None and accepts_timestep:
+                return model.compute(command, snapshot, dt_s)
+            return model.compute(command, snapshot)
         except Exception as exc:
             fallback = NullControlModel().compute(command, snapshot, dt_s)
             return fallback.model_copy(

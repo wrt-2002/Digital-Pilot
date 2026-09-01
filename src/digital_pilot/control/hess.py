@@ -71,6 +71,25 @@ class HessControlModel(BaseControlModel):
     ) -> ControlOutput:
         if dt_s is None or not math.isfinite(dt_s) or dt_s <= 0.0:
             raise ValueError("Hess requires an explicit finite positive timestep")
+        if command.target.pitch_deg is None:
+            raise ValueError("Hess requires a semantic pitch target")
+        if not self.mapping.calibrated:
+            raise HessCalibrationError(
+                "Hess pitch calibration requires explicit gain and sign"
+            )
+        self._verify_continuity(snapshot)
+        legacy_output = self.legacy.compute(command, snapshot, dt_s)
+        return self.compute_with_legacy_output(command, snapshot, legacy_output, dt_s)
+
+    def compute_with_legacy_output(
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        legacy_output: ControlOutput,
+        dt_s: float,
+    ) -> ControlOutput:
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("Hess requires an explicit finite positive timestep")
         target_pitch = command.target.pitch_deg
         if target_pitch is None:
             raise ValueError("Hess requires a semantic pitch target")
@@ -81,9 +100,12 @@ class HessControlModel(BaseControlModel):
         self._verify_continuity(snapshot)
         actual_pitch = _pitch_deg(snapshot)
         tracking_error = target_pitch - actual_pitch
-        hess_state = self.core.step(tracking_error, dt_s)
+        try:
+            hess_state = self.core.step(tracking_error, dt_s)
+        except ValueError:
+            self.reset()
+            raise
         pitch_ratio = self._map_pitch(hess_state.total_pilot_output_n, dt_s)
-        legacy_output = self.legacy.compute(command, snapshot, dt_s)
         self._last_aircraft_id = snapshot.aircraft_id
         self._last_identity_token = snapshot.aircraft_identity_token
         self._last_simulator_time_s = snapshot.simulator_time_s
@@ -173,7 +195,14 @@ class ShadowCompareControlModel(BaseControlModel):
         dt_s: float | None = None,
     ) -> ControlOutput:
         legacy_output = self.legacy.compute(command, snapshot, dt_s)
-        hess_output = self.hess.compute(command, snapshot, dt_s)
+        if dt_s is None:
+            raise ValueError("Shadow comparison requires an explicit timestep")
+        hess_output = self.hess.compute_with_legacy_output(
+            command,
+            snapshot,
+            legacy_output,
+            dt_s,
+        )
         deltas: dict[str, float] = {
             "pitch": hess_output.pitch - legacy_output.pitch,
             "roll": hess_output.roll - legacy_output.roll,

@@ -67,6 +67,8 @@ class CognitiveTargetHold:
             and snapshot.request_sequence <= previous.request_sequence
         ):
             raise GuidanceValidityError("Aircraft request sequence regressed or repeated")
+        if previous.request_sequence is not None and snapshot.request_sequence is None:
+            raise GuidanceValidityError("Aircraft request sequence disappeared")
         if snapshot.aircraft_id != previous.aircraft_id:
             raise GuidanceValidityError("Aircraft identity changed while guidance was held")
         if (
@@ -75,9 +77,16 @@ class CognitiveTargetHold:
             and snapshot.aircraft_identity_token != previous.aircraft_identity_token
         ):
             raise GuidanceValidityError("Aircraft identity token changed while guidance was held")
+        if (
+            previous.aircraft_identity_token is not None
+            and snapshot.aircraft_identity_token is None
+        ):
+            raise GuidanceValidityError("Aircraft identity token disappeared")
         if snapshot.simulator_time_s is not None and previous.simulator_time_s is not None:
             if snapshot.simulator_time_s < previous.simulator_time_s:
                 raise GuidanceValidityError("Simulator time regressed while guidance was held")
+        if previous.simulator_time_s is not None and snapshot.simulator_time_s is None:
+            raise GuidanceValidityError("Simulator time disappeared")
 
     @staticmethod
     def _validate_command(
@@ -91,7 +100,6 @@ class CognitiveTargetHold:
             raise GuidanceValidityError("Cognitive guidance aircraft identity does not match")
         if (
             command.aircraft_identity_token is not None
-            and snapshot.aircraft_identity_token is not None
             and command.aircraft_identity_token != snapshot.aircraft_identity_token
         ):
             raise GuidanceValidityError("Cognitive guidance aircraft identity token does not match")

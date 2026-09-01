@@ -101,6 +101,22 @@ class HessPitchMapping(FrozenModel):
     pitch_limit: float = Field(default=0.30, gt=0.0, le=1.0)
     pitch_rate_limit_per_s: float | None = Field(default=None, gt=0.0)
 
+    @field_validator(
+        "pitch_gain_ratio_per_n",
+        "pitch_sign",
+        "pitch_bias",
+        "pitch_deadzone_n",
+        "pitch_limit",
+        "pitch_rate_limit_per_s",
+        mode="before",
+    )
+    @classmethod
+    def mapping_values_are_finite(cls, value: object) -> object:
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            if not math.isfinite(float(value)):
+                raise ValueError("Hess pitch mapping values must be finite")
+        return value
+
     @field_validator("pitch_sign")
     @classmethod
     def sign_is_explicit(cls, value: float | None) -> float | None:

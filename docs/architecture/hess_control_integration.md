@@ -71,8 +71,11 @@ adapted to it rather than creating a parallel Hess target type.
 `CognitiveTargetHold` allows cognition and continuous control to run at different rates. A control
 tick may reuse the last valid target, but fails closed for a stale snapshot, stale signals,
 non-advancing sequences, expired guidance, phase mismatch, aircraft change, or simulator-time
-regression. The control timestep is supplied by the caller (`1 / sample_hz` in shadow and measured
-simulator-time progression in full mission); the Hess mathematics never reads wall-clock time.
+regression. The shadow Hess timestep is `1 / sample_hz`; full mission separately checks measured
+simulator-time continuity while the Hess adapter advances on its configured fixed control period.
+The Hess mathematics never reads wall-clock time. Shadow cognition refreshes on a slower cadence
+while Hess advances for every collected control snapshot. The mission bridge likewise keeps one
+intent ID between cognitive refreshes.
 
 ## Hess state and output
 
@@ -110,8 +113,10 @@ Available selections are:
 - `shadow_compare`: computes legacy and Hess from the same held target and records both plus deltas.
 
 The shadow composition root is structurally read-only in every mode. Full mission accepts an
-injected `MissionControlModel`; omitting it retains `ClosedLoopMissionController` exactly as the
-default.
+injected `MissionControlModel` for offline seam evaluation; omitting it retains
+`ClosedLoopMissionController` exactly as the default. The controlled-flight preflight gate rejects
+every injected controller, including Hess and comparison controllers. Enabling one later requires a
+new reviewed controller/version/configuration authorization rather than a calibration CLI flag.
 
 ## Telemetry and safety
 
@@ -126,7 +131,8 @@ parameters plus mapping. Existing JSONL telemetry records the snapshot and seman
 - `safety.decision`: allow/deny result, authority state, reasons, and confirmation that no shadow
   simulator write was attempted.
 
-Hess output has no special route around safety. `ControlOutput` rejects non-finite or normalized
+Hess output has no special route around safety. Hess mapping fields and `ControlOutput` reject
+non-finite values, and `ControlOutput` rejects normalized
 out-of-range values. The existing flight path then checks state/output envelopes, output rate,
 autopilot disengagement, physical-control conflict, authorization, telemetry health, identity,
 continuity, lease, permit, controlled write, and readback. An abort resets the injected controller

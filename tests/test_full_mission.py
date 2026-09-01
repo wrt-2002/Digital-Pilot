@@ -177,6 +177,53 @@ def test_full_mission_state_machine_accepts_hess_pitch_controller() -> None:
     assert step.control.metadata["mission_phase"] == step.phase.value
 
 
+def test_hess_mission_uses_shared_energy_to_pitch_reference() -> None:
+    config = _config()
+    controller = _hess_mission_controller()
+    guidance = MissionGuidance(
+        phase=MissionPhaseState.CLIMB,
+        target_heading_deg=74.0,
+        target_airspeed_kt=70.0,
+        target_altitude_ft=3000.0,
+        target_pitch_deg=8.0,
+        target_roll_deg=0.0,
+        target_throttle=1.0,
+        source_rule_id="mission.cykf08.climb",
+    )
+    snapshot = _snapshot(**{"airspeed.indicated_kt": 0.0})
+    expected = max(
+        config.targets.climb_pitch_min_deg,
+        min(config.targets.climb_pitch_max_deg, 8.0 - 70.0 * 0.15),
+    )
+
+    output = controller.compute(guidance, snapshot, 0.1)
+
+    assert output.metadata["target_pitch_deg"] == expected
+    assert output.metadata["target_pitch_deg"] != guidance.target_pitch_deg
+
+
+def test_hess_mission_holds_intent_and_tolerates_simulator_jitter() -> None:
+    controller = _hess_mission_controller()
+    guidance = MissionGuidance(
+        phase=MissionPhaseState.CLIMB,
+        target_heading_deg=74.0,
+        target_airspeed_kt=70.0,
+        target_altitude_ft=3000.0,
+        target_pitch_deg=8.0,
+        target_roll_deg=0.0,
+        target_throttle=1.0,
+        source_rule_id="mission.cykf08.climb",
+    )
+    first_snapshot = _snapshot().model_copy(update={"simulator_time_s": 1.0})
+    second_snapshot = _snapshot(sequence=2).model_copy(update={"simulator_time_s": 1.11})
+
+    first = controller.compute(guidance, first_snapshot, 0.1)
+    second = controller.compute(guidance, second_snapshot, 0.11)
+
+    assert second.metadata["source_command_id"] == first.metadata["source_command_id"]
+    assert controller.control_period_s == pytest.approx(0.1)
+
+
 def _authorization(run_id: str = "20260825-200000") -> FlightWriteAuthorization:
     scene = _scene()
     return FlightWriteAuthorization(
@@ -1528,6 +1575,24 @@ def test_executor_preserves_explicit_hess_controller_injection(tmp_path: Path) -
 
     assert executor.controller is controller
     assert isinstance(_executor_for_unit(tmp_path)[0].controller, ClosedLoopMissionController)
+
+
+def test_live_preflight_rejects_offline_only_hess_controller(tmp_path: Path) -> None:
+    executor, _, _ = _executor_for_unit(
+        tmp_path,
+        controller=_hess_mission_controller(),
+    )
+
+    with pytest.raises(PermissionError, match="not approved for controlled flight writes"):
+        executor._preflight_gate(
+            _authorization(),
+            _scene(),
+            fingerprint_matches=True,
+            prerequisite_g12_passed=False,
+            prerequisite_g13_passed=False,
+            telemetry_healthy=True,
+            conflict_detected=False,
+        )
 
 
 def test_discrete_action_execution_cannot_call_continuous_controller() -> None:
