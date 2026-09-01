@@ -232,10 +232,10 @@ def _hess_parameters(**updates: object) -> HessParameters:
     return HessParameters.model_validate(values)
 
 
-def _mapping(*, calibrated: bool = True) -> HessPitchMapping:
+def _mapping(*, calibrated: bool = True, pitch_sign: float = 1.0) -> HessPitchMapping:
     return HessPitchMapping(
         pitch_gain_ratio_per_n=0.1 if calibrated else None,
-        pitch_sign=1.0 if calibrated else None,
+        pitch_sign=pitch_sign if calibrated else None,
         pitch_bias=0.0,
         pitch_deadzone_n=0.0,
         pitch_limit=0.3,
@@ -282,6 +282,35 @@ def test_new_target_updates_reference_without_resetting_hess_dynamics() -> None:
     assert second.metadata["source_command_id"] == "intent-b"
     assert second.pitch != first.pitch
     assert second.metadata["hess_state"] != first.metadata["hess_state"]
+
+
+def test_pitch_mapping_sign_is_explicit_and_reset_replays_exactly() -> None:
+    positive = HessControlModel(_hess_parameters(), _mapping(), _ConstantLegacyControl())
+    negative = HessControlModel(
+        _hess_parameters(),
+        _mapping(pitch_sign=-1.0),
+        _ConstantLegacyControl(),
+    )
+    command = _command("intent", pitch_deg=5.0, simulator_time_s=1.0)
+    snapshot = _snapshot(1, 1.0)
+
+    first = positive.compute(command, snapshot, dt_s=0.1)
+    inverted = negative.compute(command, snapshot, dt_s=0.1)
+    positive.compute(
+        _command("later", pitch_deg=5.0, simulator_time_s=1.1),
+        _snapshot(2, 1.1),
+        dt_s=0.1,
+    )
+    positive.reset()
+    replay = positive.compute(
+        _command("replay", pitch_deg=5.0, simulator_time_s=2.0),
+        _snapshot(3, 2.0),
+        dt_s=0.1,
+    )
+
+    assert inverted.pitch == pytest.approx(-first.pitch)
+    assert replay.pitch == first.pitch
+    assert replay.metadata["hess_state"] == first.metadata["hess_state"]
 
 
 def test_uncalibrated_hess_fails_closed_and_control_layer_returns_null() -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -1499,6 +1500,7 @@ def _executor_for_unit(
     gateway: _AdaptiveGateway | None = None,
     reader: Any = None,
     sample_hz: float = 10.0,
+    controller: Any = None,
 ) -> tuple[FullMissionExecutor, FlightControlAuthorityManager, _AdaptiveGateway]:
     authority = FlightControlAuthorityManager()
     actual_gateway = gateway or _AdaptiveGateway(authority.manager_id)
@@ -1514,8 +1516,43 @@ def _executor_for_unit(
         default_reader if reader is None else reader,
         JsonlMissionAudit(tmp_path / "unit.jsonl"),
         sample_hz=sample_hz,
+        controller=controller,
     )
     return executor, authority, actual_gateway
+
+
+def test_executor_preserves_explicit_hess_controller_injection(tmp_path: Path) -> None:
+    controller = _hess_mission_controller()
+
+    executor, _, _ = _executor_for_unit(tmp_path, controller=controller)
+
+    assert executor.controller is controller
+    assert isinstance(_executor_for_unit(tmp_path)[0].controller, ClosedLoopMissionController)
+
+
+def test_discrete_action_execution_cannot_call_continuous_controller() -> None:
+    source = inspect.getsource(FullMissionExecutor._execute_action)
+
+    assert "self.controller" not in source
+
+
+@pytest.mark.asyncio
+async def test_mission_abort_resets_injected_hess_state(tmp_path: Path) -> None:
+    controller = _hess_mission_controller()
+    executor, authority, _ = _executor_for_unit(tmp_path, controller=controller)
+    snapshot = _snapshot()
+    executor.machine.step(snapshot, controller, 0.1)
+    assert controller.target_hold.current is not None
+    authority.request_lease(_authorization(), "G12", ttl_s=10.0, max_writes=20)
+
+    result = await executor._abort(
+        snapshot,
+        AbortMode.NEUTRALIZE_AND_RELEASE,
+        ("operator emergency stop",),
+    )
+
+    assert result.authority_released
+    assert controller.target_hold.current is None
 
 
 def test_executor_constructor_and_preflight_rejection_branches(tmp_path: Path) -> None:

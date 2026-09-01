@@ -380,6 +380,111 @@ def test_flight_supervisor_accepts_reviewed_state_and_fails_closed() -> None:
     assert not decision.allowed and decision.abort_required and len(decision.reasons) >= 7
 
 
+def test_hess_output_uses_existing_envelope_conflict_and_autopilot_guards() -> None:
+    state_bands = {
+        "airspeed.indicated_kt": SignalBand(
+            minimum=0.0, maximum=10.0, unit="kt", source_key="review"
+        )
+    }
+    output_bands = {
+        name: SignalBand(
+            minimum=0.0 if name == "throttle" else -0.5,
+            maximum=1.0 if name == "throttle" else 0.5,
+            unit="ratio",
+            source_key="review",
+            max_rate_per_s=0.1,
+        )
+        for name in ("pitch", "roll", "yaw", "throttle")
+    }
+    supervisor = FlightEnvelopeSupervisor(
+        state_bands,
+        output_bands,
+        max_snapshot_age_s=0.5,
+        max_sim_time_step_s=2.0,
+    )
+    authorization = _authorization()
+    output = ControlOutput(
+        control_model_id="hess",
+        pitch=0.05,
+        roll=0.0,
+        yaw=0.0,
+        throttle=0.5,
+        metadata={"axis_ownership": {"pitch": "hess"}},
+    )
+    intent = FlightControlIntent(
+        run_id="run",
+        stage="G12",
+        phase_id="CLIMB",
+        requested_output=output,
+        upstream_intent_id="intent-hess",
+        telemetry_id="telemetry-hess",
+        simulator_time_s=1.0,
+    )
+
+    accepted = supervisor.review(
+        intent,
+        _snapshot(1.0),
+        authorization,
+        authorization.scene,
+        fingerprint_matches=True,
+        telemetry_healthy=True,
+        conflict_detected=False,
+    )
+    assert accepted.allowed and accepted.output is output
+
+    rate_limited = supervisor.review(
+        intent.model_copy(
+            update={
+                "requested_output": output.model_copy(update={"pitch": 0.4}),
+                "simulator_time_s": 2.0,
+            }
+        ),
+        _snapshot(1.0, sequence=2),
+        authorization,
+        authorization.scene,
+        fingerprint_matches=True,
+        telemetry_healthy=True,
+        conflict_detected=False,
+    )
+    assert not rate_limited.allowed
+    assert "control rate outside approved envelope: pitch" in rate_limited.reasons
+
+    guarded = FlightEnvelopeSupervisor(
+        state_bands,
+        output_bands,
+        max_snapshot_age_s=0.5,
+        max_sim_time_step_s=2.0,
+    ).review(
+        intent,
+        _snapshot(
+            1.0,
+            signals={
+                "airspeed.indicated_kt": 1.0,
+                "automation.autopilot_engaged": True,
+            },
+        ),
+        authorization,
+        authorization.scene,
+        fingerprint_matches=True,
+        telemetry_healthy=True,
+        conflict_detected=True,
+    )
+    assert not guarded.allowed and guarded.abort_required
+    assert "autopilot is not verified disengaged" in guarded.reasons
+    assert "mutual-control conflict detected" in guarded.reasons
+
+
+def test_non_finite_hess_output_is_rejected_before_safety_review() -> None:
+    with pytest.raises(ValueError):
+        ControlOutput(
+            control_model_id="hess",
+            pitch=float("nan"),
+            roll=0.0,
+            yaw=0.0,
+            throttle=0.5,
+        )
+
+
 @pytest.mark.asyncio
 async def test_executor_passes_with_independent_readback_and_releases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -849,6 +849,10 @@ class FullMissionExecutor:
         mode: AbortMode,
         reasons: tuple[str, ...],
     ) -> FullMissionResult:
+        try:
+            self.controller.reset()
+        except Exception as exc:
+            reasons = (*reasons, f"controller reset failed: {exc}")
         if self.authority.state is FlightAuthorityState.ACTIVE:
             self.authority.begin_abort("; ".join(reasons) or mode.value)
         neutral = ControlOutput(
