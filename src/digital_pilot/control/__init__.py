@@ -1,3 +1,6 @@
+from .guidance import CognitiveTargetHold, GuidanceValidityError
+from .hess import HessCalibrationError, HessControlModel, ShadowCompareControlModel
+from .hess_config import HessParameters, HessPitchMapping
 from .models import (
     CascadedPidControlModel,
     ControlModel,
@@ -7,7 +10,6 @@ from .models import (
     PaperDiscreteControlLawModel,
     ReplayControlModel,
 )
-from .guidance import CognitiveTargetHold, GuidanceValidityError
 
 __all__ = [
     "CascadedPidControlModel",
@@ -16,7 +18,12 @@ __all__ = [
     "DirectControlModel",
     "ExternalControlModelAdapter",
     "GuidanceValidityError",
+    "HessCalibrationError",
+    "HessControlModel",
+    "HessParameters",
+    "HessPitchMapping",
     "NullControlModel",
     "PaperDiscreteControlLawModel",
     "ReplayControlModel",
+    "ShadowCompareControlModel",
 ]

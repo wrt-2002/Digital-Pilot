@@ -1,11 +1,22 @@
 from __future__ import annotations
 
+import ast
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from digital_pilot.control.factory import build_control_model
 from digital_pilot.control.guidance import CognitiveTargetHold, GuidanceValidityError
-from digital_pilot.types import AircraftStateSnapshot, FlightGuidanceCommand, GuidanceTarget
+from digital_pilot.control.hess import HessCalibrationError, HessControlModel
+from digital_pilot.control.hess_config import HessParameters, HessPitchMapping
+from digital_pilot.control.models import ControlModelLayer, ControlModelRegistry
+from digital_pilot.types import (
+    AircraftStateSnapshot,
+    ControlOutput,
+    FlightGuidanceCommand,
+    GuidanceTarget,
+)
 
 
 def _snapshot(
@@ -122,6 +133,7 @@ def test_cognitive_target_hold_fails_closed(
     phase: str,
     message: str,
 ) -> None:
+    snapshot = snapshot.model_copy(update={"timestamp": datetime.now(UTC)})
     hold = CognitiveTargetHold(max_snapshot_age_s=2.0)
     hold.step(
         _snapshot(1, 10.0),
@@ -156,3 +168,200 @@ def test_cognitive_target_hold_rejects_stale_wall_timestamp_and_reordered_sequen
 def test_guidance_target_rejects_non_finite_values() -> None:
     with pytest.raises(ValueError, match="finite"):
         GuidanceTarget(pitch_deg=float("nan"))
+
+
+class _ConstantLegacyControl:
+    control_model_id = "legacy_test"
+    version = "1.0.0"
+    supported_aircraft = ("*",)
+    supported_tasks = ("*",)
+    input_schema = "FlightGuidanceCommand+AircraftStateSnapshot/v1"
+    output_schema = "ControlOutput/v1"
+    parameter_schema = "test/v1"
+    timing_model = "fixed_control_loop"
+    limitations = ("test fixture",)
+    validation_status = "shadow_only"
+
+    def compute(
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
+    ) -> ControlOutput:
+        del command, snapshot, dt_s
+        return ControlOutput(
+            control_model_id=self.control_model_id,
+            pitch=0.9,
+            roll=0.2,
+            yaw=-0.1,
+            throttle=0.7,
+        )
+
+
+def _hess_parameters(**updates: object) -> HessParameters:
+    values: dict[str, object] = {
+        "controller_version": "1.0.0",
+        "profile_id": "reference_standard_pilot",
+        "profile_version": "1.0.0",
+        "skill_level": 0.5,
+        "tau0_s": 0.0,
+        "tau1_s": 0.0,
+        "ke": 1.0,
+        "kedot": 0.0,
+        "sigma_mode": "hard_switch",
+        "sigma_threshold": 10.0,
+        "sigma_beta": 80.0,
+        "k1": 0.12,
+        "t1_s": 0.10,
+        "k2_true": 0.20,
+        "t2_true_s": 0.35,
+        "alpha_m": 1.0,
+        "delta_t2_s": 0.0,
+        "internal_model_k": 2,
+        "neuromuscular_frequency_rad_s": 10.0,
+        "neuromuscular_damping": 0.707,
+        "remnant_rms_n": 0.0,
+        "remnant_bandwidth_hz": 1.5,
+        "remnant_seed": 42,
+        "error_rate_method": "low_pass_filtered_derivative",
+        "error_rate_filter_cutoff_hz": 3.0,
+        "yde_gain": 1.0,
+        "max_pilot_output_n": 1.5,
+    }
+    values.update(updates)
+    return HessParameters.model_validate(values)
+
+
+def _mapping(*, calibrated: bool = True) -> HessPitchMapping:
+    return HessPitchMapping(
+        pitch_gain_ratio_per_n=0.1 if calibrated else None,
+        pitch_sign=1.0 if calibrated else None,
+        pitch_bias=0.0,
+        pitch_deadzone_n=0.0,
+        pitch_limit=0.3,
+        pitch_rate_limit_per_s=None,
+    )
+
+
+def test_hess_owns_pitch_and_delegates_unsupported_axes() -> None:
+    hess = HessControlModel(_hess_parameters(), _mapping(), _ConstantLegacyControl())
+    command = _command("intent", pitch_deg=5.0, simulator_time_s=1.0)
+
+    output = hess.compute(command, _snapshot(1, 1.0), dt_s=0.1)
+
+    assert output.control_model_id == "hess"
+    assert 0.0 < output.pitch <= 0.3
+    assert output.roll == 0.2
+    assert output.yaw == -0.1
+    assert output.throttle == 0.7
+    assert output.metadata["source_command_id"] == "intent"
+    assert output.metadata["target_pitch_deg"] == 5.0
+    assert output.metadata["actual_pitch_deg"] == 0.0
+    assert output.metadata["tracking_error_deg"] == 5.0
+    assert output.metadata["axis_ownership"] == {
+        "pitch": "hess",
+        "roll": "legacy_test",
+        "yaw": "legacy_test",
+        "throttle": "legacy_test",
+    }
+
+
+def test_new_target_updates_reference_without_resetting_hess_dynamics() -> None:
+    hess = HessControlModel(_hess_parameters(), _mapping(), _ConstantLegacyControl())
+    first = hess.compute(
+        _command("intent-a", pitch_deg=0.5, simulator_time_s=1.0),
+        _snapshot(1, 1.0),
+        dt_s=0.1,
+    )
+    second = hess.compute(
+        _command("intent-b", pitch_deg=0.5, simulator_time_s=1.1),
+        _snapshot(2, 1.1),
+        dt_s=0.1,
+    )
+
+    assert second.metadata["source_command_id"] == "intent-b"
+    assert second.pitch != first.pitch
+    assert second.metadata["hess_state"] != first.metadata["hess_state"]
+
+
+def test_uncalibrated_hess_fails_closed_and_control_layer_returns_null() -> None:
+    hess = HessControlModel(
+        _hess_parameters(), _mapping(calibrated=False), _ConstantLegacyControl()
+    )
+    command = _command("intent", pitch_deg=5.0, simulator_time_s=1.0)
+    snapshot = _snapshot(1, 1.0)
+
+    with pytest.raises(HessCalibrationError, match="calibration"):
+        hess.compute(command, snapshot, dt_s=0.1)
+
+    registry = ControlModelRegistry()
+    registry.register(hess)
+    output = ControlModelLayer(registry).compute(
+        "hess", "1.0.0", command, snapshot, dt_s=0.1
+    )
+    assert output.control_model_id == "null"
+    assert output.metadata["fallback_from"] == "hess"
+    assert output.metadata["fault_type"] == "HessCalibrationError"
+
+
+def test_hess_requires_explicit_timestep_and_pitch_target() -> None:
+    hess = HessControlModel(_hess_parameters(), _mapping(), _ConstantLegacyControl())
+    snapshot = _snapshot(1, 1.0)
+    no_pitch = FlightGuidanceCommand(
+        target=GuidanceTarget(altitude_ft=3000.0),
+        reason="altitude only",
+        source_rule_id="test.rule",
+    )
+
+    with pytest.raises(ValueError, match="timestep"):
+        hess.compute(_command("intent", pitch_deg=5.0, simulator_time_s=1.0), snapshot)
+    with pytest.raises(ValueError, match="pitch target"):
+        hess.compute(no_pitch, snapshot, dt_s=0.1)
+
+
+def test_control_factory_keeps_legacy_default_and_builds_shadow_compare() -> None:
+    legacy = _ConstantLegacyControl()
+    assert build_control_model(legacy=legacy) is legacy
+
+    compare = build_control_model(
+        selection="shadow_compare",
+        legacy=legacy,
+        hess_parameters=_hess_parameters(),
+        hess_mapping=_mapping(),
+    )
+    output = compare.compute(
+        _command("intent", pitch_deg=5.0, simulator_time_s=1.0),
+        _snapshot(1, 1.0),
+        dt_s=0.1,
+    )
+    assert output.control_model_id == "shadow_compare"
+    assert output.metadata["simulator_write_authorized"] is False
+    assert output.metadata["legacy_output"]["control_model_id"] == "legacy_test"
+    assert output.metadata["hess_output"]["control_model_id"] == "hess"
+
+
+def test_hess_control_modules_have_no_simulator_or_network_imports() -> None:
+    forbidden = {
+        "socket",
+        "digital_pilot.simulator",
+        "digital_pilot.flight_control",
+        "digital_pilot.ground_control",
+    }
+    for path in Path("src/digital_pilot/control").glob("hess*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        imported = {
+            alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        }
+        imported.update(
+            node.module or ""
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+        )
+        assert not any(
+            name == forbidden_name or name.startswith(f"{forbidden_name}.")
+            for name in imported
+            for forbidden_name in forbidden
+        )

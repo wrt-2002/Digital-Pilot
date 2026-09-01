@@ -23,7 +23,10 @@ class ControlModel(Protocol):
     validation_status: str
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput: ...
 
 
@@ -57,8 +60,12 @@ class CascadedPidControlModel(BaseControlModel):
         self.parameters = parameters
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
+        del dt_s
         target = command.target
         pitch_error = (target.pitch_deg or 0.0) - _numeric_signal(snapshot, "attitude.pitch_deg")
         roll_error = (target.roll_deg or 0.0) - _numeric_signal(snapshot, "attitude.roll_deg")
@@ -92,8 +99,12 @@ class PaperDiscreteControlLawModel(BaseControlModel):
         self.parameters = parameters
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
+        del dt_s
         pitch = _numeric_signal(snapshot, "attitude.pitch_deg")
         roll = _numeric_signal(snapshot, "attitude.roll_deg")
         heading = _numeric_signal(snapshot, "navigation.heading_deg")
@@ -111,9 +122,12 @@ class DirectControlModel(BaseControlModel):
     control_model_id = "direct"
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
-        del snapshot
+        del snapshot, dt_s
         target = command.target
         return ControlOutput(
             control_model_id=self.control_model_id,
@@ -131,9 +145,12 @@ class ReplayControlModel(BaseControlModel):
         self.outputs = outputs
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
-        del command, snapshot
+        del command, snapshot, dt_s
         return next(self.outputs)
 
 
@@ -147,8 +164,12 @@ class ExternalControlModelAdapter(BaseControlModel):
         self.callback = callback
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
+        del dt_s
         return self.callback(command, snapshot)
 
 
@@ -157,9 +178,12 @@ class NullControlModel(BaseControlModel):
     validation_status = "safe_default"
 
     def compute(
-        self, command: FlightGuidanceCommand, snapshot: AircraftStateSnapshot
+        self,
+        command: FlightGuidanceCommand,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
-        del snapshot
+        del snapshot, dt_s
         return ControlOutput(
             control_model_id=self.control_model_id,
             pitch=0.0,
@@ -194,12 +218,13 @@ class ControlModelLayer:
         version: str,
         command: FlightGuidanceCommand,
         snapshot: AircraftStateSnapshot,
+        dt_s: float | None = None,
     ) -> ControlOutput:
         model = self.registry.get(model_id, version)
         try:
-            return model.compute(command, snapshot)
+            return model.compute(command, snapshot, dt_s)
         except Exception as exc:
-            fallback = NullControlModel().compute(command, snapshot)
+            fallback = NullControlModel().compute(command, snapshot, dt_s)
             return fallback.model_copy(
                 update={
                     "metadata": {

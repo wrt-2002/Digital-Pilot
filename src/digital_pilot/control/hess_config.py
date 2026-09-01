@@ -88,3 +88,30 @@ class HessParameters(FrozenModel):
         material = json.dumps(self.model_dump(mode="json"), sort_keys=True).encode()
         return hashlib.sha256(material).hexdigest()
 
+
+class HessPitchMapping(FrozenModel):
+    """Explicit modeled-force to X-Plane inceptor-ratio mapping."""
+
+    pitch_gain_ratio_per_n: float | None = Field(default=None, gt=0.0)
+    pitch_sign: float | None = None
+    pitch_bias: float = Field(default=0.0, ge=-1.0, le=1.0)
+    pitch_deadzone_n: float = Field(default=0.0, ge=0.0)
+    pitch_limit: float = Field(default=0.30, gt=0.0, le=1.0)
+    pitch_rate_limit_per_s: float | None = Field(default=None, gt=0.0)
+
+    @field_validator("pitch_sign")
+    @classmethod
+    def sign_is_explicit(cls, value: float | None) -> float | None:
+        if value is not None and value not in {-1.0, 1.0}:
+            raise ValueError("Hess pitch sign must be exactly -1 or 1")
+        return value
+
+    @model_validator(mode="after")
+    def calibration_is_complete_or_absent(self) -> HessPitchMapping:
+        if (self.pitch_gain_ratio_per_n is None) != (self.pitch_sign is None):
+            raise ValueError("Hess pitch gain and sign calibration must be provided together")
+        return self
+
+    @property
+    def calibrated(self) -> bool:
+        return self.pitch_gain_ratio_per_n is not None and self.pitch_sign is not None
