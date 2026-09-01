@@ -1,0 +1,39 @@
+schema_version: "1.0"
+profile_id: controlled_flight_cykf08
+version: "1.0.0"
+aircraft_id: xplane11.laminar.c172sp.steam
+scenario_id: CYKF_RWY08_FULL_MISSION
+validation_status: offline_verified_staged_live_required
+authority:
+  lease_maximum_seconds: 600.0
+  renew_before_seconds: 60.0
+  one_time_permits: true
+  independent_readback_required: true
+output_envelope:
+  pitch_ratio: [-0.45, 0.45]
+  roll_ratio: [-0.40, 0.40]
+  yaw_ratio: [-0.30, 0.30]
+  throttle_ratio: [0.0, 1.0]
+fail_closed_on:
+  - missing_or_nonfinite_signal
+  - stale_or_reordered_state
+  - session_fingerprint_change
+  - scene_digest_change
+  - aircraft_identity_change
+  - autopilot_engaged
+  - physical_control_conflict
+  - envelope_breach
+  - controller_rate_breach
+  - telemetry_failure
+  - watchdog_timeout
+  - readback_mismatch
+  - second_unstable_approach
+abort_modes:
+  ground_before_rotation: REJECT_TAKEOFF
+  ground_after_touchdown: HOLD_BRAKES
+  unstable_approach: GO_AROUND
+  airborne_unknown_state: NEUTRALIZE_AND_RELEASE
+sources:
+  operational_procedure: laminar_manual
+  paper_takeoff_segment: xu2024
+  numeric_test_limits: engineering_validation

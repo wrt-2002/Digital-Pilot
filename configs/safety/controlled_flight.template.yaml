@@ -1,0 +1,20 @@
+schema_version: "1.0"
+profile_id: controlled_flight_g12_g14
+version: "0.1.0-pending-review"
+write_authority: prohibited_until_reviewed
+validation_status: pending
+fail_closed_on:
+  - missing_or_unreviewed_value
+  - session_fingerprint_change
+  - scene_digest_change
+  - stale_or_reordered_state
+  - aircraft_identity_change
+  - nonfinite_value
+  - envelope_breach
+  - control_conflict
+  - telemetry_failure
+  - watchdog_timeout
+  - readback_mismatch
+notes:
+  - This template does not authorize a flight write.
+  - Populate only from independently reviewed aircraft, scenario, SOP and safety sources.

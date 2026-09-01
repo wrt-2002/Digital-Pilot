@@ -1,0 +1,19 @@
+pilot_profile_id: novice_pilot
+version: "1.0.0"
+skill_level: novice
+flight_experience_hours: 25.0
+competency_ratings: {checklist_knowledge: 0.55, cockpit_familiarity: 0.5, visual_scan: 0.5, instrument_interpretation: 0.55, procedural_sequence: 0.5, engine_start_procedure: 0.5, taxi_control: 0.45, runway_alignment: 0.5, airspeed_control: 0.5, pitch_control: 0.5, roll_control: 0.5, heading_control: 0.45, energy_management: 0.4, approach_stabilization: 0.4, flare_timing: 0.4, workload_management: 0.4, situation_awareness: 0.45}
+visual_encoding_speed: 0.75
+memory_retrieval_speed: 0.75
+production_execution_time: 0.11
+motor_preparation_time: 0.18
+motor_initiation_time: 0.09
+motor_execution_accuracy: 0.82
+control_gain_profile: {pitch: 1.1, roll: 1.1, yaw: 1.05}
+risk_tolerance: 0.25
+attention_strategy: fixed
+workload_sensitivity: 1.35
+random_seed: 173
+stochastic_variation: 0.14
+competency_variants: []
+

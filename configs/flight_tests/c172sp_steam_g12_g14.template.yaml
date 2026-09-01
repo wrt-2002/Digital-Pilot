@@ -1,0 +1,32 @@
+schema_version: "1.0"
+config_id: c172sp_steam_g12_g14
+version: "0.1.0-pending-review"
+aircraft_id: xplane11.laminar.c172sp.steam
+scene_id: pending_reviewed_flight_scene
+scene_version: pending
+approval:
+  status: pending
+  reviewed_by: null
+  reviewed_at: null
+  evidence: null
+
+# These bands are deliberately non-operational placeholders. Their source_key values state that
+# they are pending; the configuration cannot be enabled until each value is independently reviewed.
+output_envelope:
+  pitch: {minimum: -1.0, maximum: 1.0, unit: ratio, source_key: pending_review, max_rate_per_s: 0.01}
+  roll: {minimum: -1.0, maximum: 1.0, unit: ratio, source_key: pending_review, max_rate_per_s: 0.01}
+  yaw: {minimum: -1.0, maximum: 1.0, unit: ratio, source_key: pending_review, max_rate_per_s: 0.01}
+  throttle: {minimum: 0.0, maximum: 1.0, unit: ratio, source_key: pending_review, max_rate_per_s: 0.01}
+readback_datarefs:
+  - sim/joystick/yoke_pitch_ratio
+  - sim/joystick/yoke_roll_ratio
+  - sim/joystick/yoke_heading_ratio
+  - sim/cockpit2/engine/actuators/throttle_ratio
+readback_tolerance: 0.01
+max_snapshot_age_s: 0.5
+max_sim_time_step_s: 1.0
+lease_ttl_s: 300.0
+
+g12: {enabled: false, approval: {status: pending}, cases: []}
+g13: {enabled: false, approval: {status: pending}, cases: []}
+g14: {enabled: false, approval: {status: pending}, cases: []}

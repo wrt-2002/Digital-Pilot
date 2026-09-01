@@ -1,0 +1,11 @@
+schema_version: "1.0"
+instruments:
+  c172.airspeed_indicator:
+    signal: airspeed.indicated_kt
+    unit: kt
+  c172.attitude_indicator:
+    signals: [attitude.pitch_deg, attitude.roll_deg]
+    unit: deg
+  c172.heading_indicator:
+    signal: navigation.heading_deg
+    unit: deg_magnetic

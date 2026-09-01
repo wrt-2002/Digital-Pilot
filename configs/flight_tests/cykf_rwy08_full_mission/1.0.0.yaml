@@ -1,0 +1,417 @@
+schema_version: "1.0"
+config_id: CYKF_RWY08_FULL_MISSION
+version: "1.0.0"
+aircraft_id: xplane11.laminar.c172sp.steam
+airport_icao: CYKF
+validation_status: offline_verified_staged_live_required
+maximum_snapshot_age_s: 0.5
+maximum_phase_duration_s: 900.0
+control_conflict_threshold: 0.05
+control_conflict_hold_s: 0.20
+
+source_references:
+  - source_id: xu2024
+    path: "reference://papers/cognitive-modeling-of-pilot-performance.pdf"
+    section: "Task 2 and Appendix A"
+    purpose: "CYKF weather, runway 08, heading, climb altitude and take-off profile"
+  - source_id: laminar_manual
+    path: "reference://manuals/xplane-c172-pilot-operating-manual.pdf"
+    section: "Normal Procedures and Operational Speeds"
+    purpose: "Laminar C172SP start, take-off, climb, cruise, descent and landing procedure"
+  - source_id: xplane_navdata
+    path: "xplane://Custom Scenery/Global Airports/Earth nav data/apt.dat"
+    section: "CYKF runway 08/26 record"
+    purpose: "Runway endpoints, width and elevation"
+  - source_id: engineering_validation
+    path: "test-results/controlled-flight-validation"
+    section: "SIL and staged G12-G14 evidence"
+    purpose: "Simulator-only route geometry, controller limits, tolerances and rate limits"
+
+runway:
+  runway_id: "08"
+  threshold_lat_deg: 43.4579304
+  threshold_lon_deg: -80.3897426
+  far_end_lat_deg: 43.4660404
+  far_end_lon_deg: -80.3657561
+  elevation_ft: 1054.0
+  magnetic_heading_deg: 74.0
+  width_m: 45.72
+  source_key: xplane_navdata
+
+route_geometry:
+  outbound_extension_m: 7000.0
+  left_offset_m: 3500.0
+  west_extension_m: 8000.0
+  final_intercept_m: 6000.0
+  waypoint_capture_radius_m: 400.0
+  final_capture_radius_m: 75.0
+  source_key: engineering_validation
+
+# Fast landing-debug checkpoint.  This reproduces the planned state at the
+# return.final waypoint without changing the uninterrupted G14 mission path.
+landing_debug_checkpoint:
+  waypoint_id: return.final
+  position_tolerance_m: 450.0
+  altitude_tolerance_ft: 150.0
+  airspeed_tolerance_kt: 8.0
+  heading_tolerance_deg: 12.0
+  vertical_speed_min_fpm: -500.0
+  vertical_speed_max_fpm: 150.0
+  maximum_abs_pitch_deg: 7.0
+  maximum_abs_bank_deg: 10.0
+  maximum_flap_ratio: 0.05
+  throttle_minimum: 0.15
+  throttle_maximum: 0.70
+  source_key: engineering_validation
+
+targets:
+  rotation_speed_kt: 55.0
+  climb_speed_kt: 75.0
+  cruise_speed_kt: 105.0
+  downwind_speed_kt: 85.0
+  approach_speed_kt: 65.0
+  target_altitude_ft: 4000.0
+  runway_heading_deg: 74.0
+  rotation_pitch_deg: 7.5
+  climb_pitch_min_deg: 5.0
+  climb_pitch_max_deg: 10.0
+  initial_climb_agl_ft: 150.0
+  level_tolerance_ft: 75.0
+  level_vertical_speed_fpm: 150.0
+  cruise_duration_s: 60.0
+  downwind_altitude_ft: 2500.0
+  final_intercept_altitude_ft: 1800.0
+  # Aim the geometric glide path at the runway touchdown zone instead of the
+  # threshold; this preserves terrain clearance and leaves room for flare.
+  touchdown_target_along_m: 500.0
+  flare_agl_ft: 15.0
+  rollout_speed_mps: 3.0
+  stop_speed_mps: 0.2
+  maximum_approach_cross_track_m: 90.0
+  maximum_approach_sink_fpm: 800.0
+  approach_instability_hold_s: 1.0
+  maximum_takeoff_cross_track_m: 20.0
+  maximum_runway_heading_error_deg: 12.0
+  maximum_bank_deg: 30.0
+  minimum_airborne_airspeed_kt: 45.0
+  maximum_normal_airspeed_kt: 129.0
+  maximum_airborne_sink_fpm: 1500.0
+  # Calibrated in staged X-Plane ground testing. Full-power C172 acceleration
+  # needs immediate right rudder before heading-error feedback becomes useful.
+  takeoff_right_rudder_bias: 0.40
+  rotate_right_rudder_bias: 0.10
+  touchdown_brake_ratio: 0.35
+  slow_rollout_brake_ratio: 0.60
+  source_keys:
+    rotation_speed_kt: laminar_manual
+    climb_speed_kt: xu2024
+    target_altitude_ft: xu2024
+    runway_heading_deg: xu2024
+    rotation_pitch_deg: xu2024
+    initial_climb_agl_ft: xu2024
+    cruise_speed_kt: engineering_validation
+    downwind_speed_kt: engineering_validation
+    approach_speed_kt: laminar_manual
+    touchdown_target_along_m: engineering_validation
+    return_and_landing_thresholds: engineering_validation
+
+# These are simulator-only initial gains. G14 remains blocked until the staged G12/G13
+# reports prove that every gain and limit is valid for this exact X-Plane/ACF fingerprint.
+pitch_controller:
+  {kp: 0.045, ki: 0.006, kd: 0.008, minimum: -0.45, maximum: 0.45,
+   max_rate_per_s: 0.35, integral_minimum: -10.0, integral_maximum: 10.0,
+   source_key: engineering_validation}
+roll_controller:
+  {kp: 0.04, ki: 0.004, kd: 0.008, minimum: -0.40, maximum: 0.40,
+   max_rate_per_s: 0.40, integral_minimum: -10.0, integral_maximum: 10.0,
+   source_key: engineering_validation}
+yaw_controller:
+  {kp: 0.012, ki: 0.001, kd: 0.002, minimum: -0.50, maximum: 0.50,
+   max_rate_per_s: 0.50, integral_minimum: -20.0, integral_maximum: 20.0,
+   source_key: engineering_validation}
+throttle_controller:
+  {kp: 0.006, ki: 0.001, kd: 0.001, minimum: -0.25, maximum: 0.25,
+   max_rate_per_s: 0.30, integral_minimum: -50.0, integral_maximum: 50.0,
+   source_key: engineering_validation}
+
+phase_actions:
+  - phase: PREFLIGHT
+    actions:
+      - {kind: verify, action_id: preflight.ignition_off, semantic_action: ignition.check,
+         verification_signal: ignition.key_position, verification_value: 0.0,
+         tolerance: 0.01, source_key: xu2024}
+      - {kind: verify, action_id: preflight.avionics_off, semantic_action: avionics.check,
+         verification_signal: avionics.master, verification_value: 0.0,
+         tolerance: 0.01, source_key: xu2024}
+      - {action_id: preflight.master_on, semantic_action: electrical.master,
+         dataref: sim/cockpit2/electrical/battery_on, target_value: 1.0,
+         verification_signal: electrical.master, tolerance: 0.01, source_key: xu2024}
+      - {kind: verify, action_id: preflight.fuel_quantity, semantic_action: fuel.quantity_check,
+         verification_signal: fuel.total_lb, verification_minimum: 80.0,
+         tolerance: 0.0, source_key: xu2024}
+      - {action_id: preflight.flaps_up, semantic_action: wing.flaps,
+         dataref: sim/cockpit2/controls/flap_ratio, target_value: 0.0,
+         verification_signal: wing.flap_ratio, tolerance: 0.02, source_key: xu2024}
+      - {kind: verify, action_id: preflight.doors_closed, semantic_action: doors.check,
+         verification_signal: doors.cabin_open, verification_value: 0.0,
+         tolerance: 0.01, source_key: laminar_manual}
+      - {kind: verify, action_id: preflight.parking_brake, semantic_action: brakes.check,
+         verification_signal: controls.parking_brake_ratio, verification_minimum: 0.95,
+         tolerance: 0.0, source_key: laminar_manual}
+      - {action_id: preflight.throttle_idle, semantic_action: engine.throttle,
+         dataref: sim/cockpit2/engine/actuators/throttle_ratio, target_value: 0.0,
+         verification_signal: engine.throttle_ratio, tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: preflight.mixture_rich, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: preflight.fuel_selector_both, semantic_action: fuel.selector,
+         dataref: sim/cockpit/engine/fuel_tank_selector, target_value: 4.0,
+         verification_signal: fuel.selector_position, tolerance: 0.01, source_key: laminar_manual}
+  - phase: ENGINE_START
+    actions:
+      - {action_id: start.throttle_open, semantic_action: engine.throttle,
+         dataref: sim/cockpit2/engine/actuators/throttle_ratio, target_value: 0.08,
+         verification_signal: engine.throttle_ratio, tolerance: 0.03, source_key: xu2024}
+      - {action_id: start.mixture_cutoff, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 0.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: xu2024}
+      - {action_id: start.beacon_on, semantic_action: lighting.beacon,
+         dataref: sim/cockpit2/switches/beacon_on, target_value: 1.0,
+         verification_signal: lighting.beacon, tolerance: 0.01, source_key: xu2024}
+      - {action_id: start.fuel_pump_on, semantic_action: engine.fuel_pump,
+         dataref: sim/cockpit2/engine/actuators/fuel_pump_on, target_value: 1.0,
+         verification_signal: engine.fuel_pump, tolerance: 0.01, source_key: xu2024}
+      - {action_id: start.prime_rich, semantic_action: engine.prime,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02,
+         hold_seconds: 5.0, source_key: xu2024}
+      - {action_id: start.prime_cutoff, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 0.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: xu2024}
+      - {action_id: start.fuel_pump_off, semantic_action: engine.fuel_pump,
+         dataref: sim/cockpit2/engine/actuators/fuel_pump_on, target_value: 0.0,
+         verification_signal: engine.fuel_pump, tolerance: 0.01, source_key: xu2024}
+      - {action_id: start.ignition_both, semantic_action: ignition.key,
+         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 3.0,
+         verification_signal: ignition.key_position, tolerance: 0.01, source_key: laminar_manual}
+      - {kind: dataref_repeat, action_id: start.crank_and_advance_mixture,
+         semantic_action: engine.start,
+         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 4.0,
+         verification_signal: ignition.key_position, verification_value: 3.0,
+         tolerance: 0.01, hold_seconds: 3.0, command_repeat_interval_s: 0.05,
+         outcome_signal: engine.rpm, stop_when_outcome_reached: true,
+         outcome_minimum: 300.0, hold_transition_delay_s: 0.3,
+         hold_transition_dataref: sim/cockpit2/engine/actuators/mixture_ratio,
+         hold_transition_target_value: 1.0,
+         hold_transition_verification_signal: engine.mixture_ratio,
+         hold_transition_tolerance: 0.02, source_key: xu2024}
+      - {kind: verify, action_id: start.oil_pressure_check,
+         semantic_action: engine.oil_pressure_check,
+         verification_signal: engine.oil_pressure_psi, verification_minimum: 20.0,
+         tolerance: 0.0, source_key: laminar_manual}
+      - {action_id: start.avionics_on, semantic_action: avionics.master,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/switches/avionics_power_on, target_value: 1.0,
+         verification_signal: avionics.master, tolerance: 0.01, source_key: laminar_manual}
+      - {kind: verify, action_id: start.idle_rpm_check, semantic_action: engine.rpm_check,
+         failure_severity: advisory, hold_seconds: 2.0,
+         verification_signal: engine.rpm, verification_minimum: 500.0,
+         verification_maximum: 1200.0, tolerance: 0.0, source_key: engineering_validation}
+  - phase: BEFORE_TAKEOFF
+    actions:
+      - {kind: verify, action_id: before_takeoff.brake_set, semantic_action: brakes.check,
+         verification_signal: controls.parking_brake_ratio, verification_minimum: 0.95,
+         tolerance: 0.0, source_key: laminar_manual}
+      - {kind: verify, action_id: before_takeoff.doors_closed, semantic_action: doors.check,
+         verification_signal: doors.cabin_open, verification_value: 0.0,
+         tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: before_takeoff.altimeter_set, semantic_action: altimeter.setting,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot,
+         target_value: 29.92, verification_signal: instruments.barometer_inhg,
+         tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: before_takeoff.fuel_selector_both, semantic_action: fuel.selector,
+         dataref: sim/cockpit/engine/fuel_tank_selector, target_value: 4.0,
+         verification_signal: fuel.selector_position, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: before_takeoff.mixture_rich, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: before_takeoff.flaps_up, semantic_action: wing.flaps,
+         dataref: sim/cockpit2/controls/flap_ratio, target_value: 0.0,
+         verification_signal: wing.flap_ratio, tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: before_takeoff.trim, semantic_action: controls.elevator_trim,
+         dataref: sim/cockpit2/controls/elevator_trim, target_value: 0.0,
+         verification_signal: controls.elevator_trim_ratio, tolerance: 0.03,
+         source_key: laminar_manual}
+      - {action_id: before_takeoff.runup, semantic_action: engine.runup,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/engine/actuators/throttle_ratio, target_value: 0.45,
+         verification_signal: engine.throttle_ratio, tolerance: 0.03, hold_seconds: 2.0,
+         outcome_signal: engine.rpm, outcome_minimum: 1400.0, outcome_maximum: 2200.0,
+         source_key: engineering_validation}
+      - {action_id: before_takeoff.magneto_left, semantic_action: ignition.magneto_check,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 1.0,
+         verification_signal: ignition.key_position, tolerance: 0.01, hold_seconds: 1.0,
+         outcome_signal: engine.rpm, outcome_minimum: 1200.0, outcome_maximum: 2200.0,
+         source_key: engineering_validation}
+      - {action_id: before_takeoff.magneto_right, semantic_action: ignition.magneto_check,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 2.0,
+         verification_signal: ignition.key_position, tolerance: 0.01, hold_seconds: 1.0,
+         outcome_signal: engine.rpm, outcome_minimum: 1200.0, outcome_maximum: 2200.0,
+         source_key: engineering_validation}
+      - {action_id: before_takeoff.magneto_both, semantic_action: ignition.key,
+         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 3.0,
+         verification_signal: ignition.key_position, tolerance: 0.01, source_key: laminar_manual}
+      - {kind: verify, action_id: before_takeoff.oil_pressure,
+         semantic_action: engine.instrument_check, verification_signal: engine.oil_pressure_psi,
+         verification_minimum: 20.0, tolerance: 0.0, source_key: laminar_manual}
+      - {kind: verify, action_id: before_takeoff.vacuum,
+         failure_severity: advisory,
+         semantic_action: instruments.vacuum_check, verification_signal: instruments.vacuum_inhg,
+         verification_minimum: 4.0, verification_maximum: 6.0,
+         tolerance: 0.0, source_key: laminar_manual}
+      - {action_id: before_takeoff.throttle_idle, semantic_action: engine.throttle,
+         dataref: sim/cockpit2/engine/actuators/throttle_ratio, target_value: 0.08,
+         verification_signal: engine.throttle_ratio, tolerance: 0.03,
+         outcome_signal: engine.rpm, outcome_minimum: 500.0, outcome_maximum: 1200.0,
+         source_key: laminar_manual}
+      - {kind: verify, action_id: before_takeoff.avionics_on,
+         failure_severity: advisory,
+         semantic_action: avionics.check, verification_signal: avionics.master,
+         verification_value: 1.0, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: before_takeoff.strobe_on, semantic_action: lighting.strobe,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/switches/strobe_lights_on, target_value: 1.0,
+         verification_signal: lighting.strobe, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: before_takeoff.landing_light_on, semantic_action: lighting.landing,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/switches/landing_lights_on, target_value: 1.0,
+         verification_signal: lighting.landing, tolerance: 0.01, source_key: laminar_manual}
+  - phase: TAKEOFF_ROLL
+    actions:
+      - {kind: verify, action_id: takeoff.flaps_retracted, semantic_action: wing.flaps_check,
+         verification_signal: wing.flap_ratio, verification_value: 0.0,
+         tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: takeoff.brake_release, semantic_action: controls.parking_brake,
+         dataref: sim/cockpit2/controls/parking_brake_ratio, target_value: 0.0,
+         verification_signal: controls.parking_brake_ratio, tolerance: 0.02,
+         source_key: laminar_manual}
+  - phase: CLIMB
+    actions:
+      - {action_id: climb.mixture_rich, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: xu2024}
+      - {kind: verify, action_id: climb.fuel_check, semantic_action: fuel.quantity_check,
+         verification_signal: fuel.total_lb, verification_minimum: 50.0,
+         tolerance: 0.0, source_key: xu2024}
+      - {kind: verify, action_id: climb.oil_pressure, semantic_action: engine.instrument_check,
+         verification_signal: engine.oil_pressure_psi, verification_minimum: 20.0,
+         tolerance: 0.0, source_key: xu2024}
+      - {kind: verify, action_id: climb.rpm, semantic_action: engine.instrument_check,
+         verification_signal: engine.rpm, verification_minimum: 2000.0,
+         verification_maximum: 2800.0, tolerance: 0.0, source_key: xu2024}
+  - phase: CRUISE
+    actions:
+      - {action_id: cruise.mixture_lean, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 0.85,
+         verification_signal: engine.mixture_ratio, tolerance: 0.03,
+         source_key: engineering_validation}
+      - {kind: verify, action_id: cruise.trim_available,
+         failure_severity: advisory,
+         semantic_action: controls.trim_check, verification_signal: controls.elevator_trim_ratio,
+         verification_minimum: -0.5, verification_maximum: 0.5,
+         tolerance: 0.0, source_key: engineering_validation}
+      - {kind: verify, action_id: cruise.rpm, semantic_action: engine.instrument_check,
+         verification_signal: engine.rpm, verification_minimum: 2100.0,
+         verification_maximum: 2700.0, tolerance: 0.0, source_key: laminar_manual}
+  - phase: RETURN
+    actions:
+      - {action_id: return.flaps_up, semantic_action: wing.flaps,
+         dataref: sim/cockpit2/controls/flap_ratio, target_value: 0.0,
+         verification_signal: wing.flap_ratio, tolerance: 0.03,
+         source_key: engineering_validation}
+  - phase: DESCENT
+    actions:
+      - {action_id: descent.fuel_selector_both, semantic_action: fuel.selector,
+         dataref: sim/cockpit/engine/fuel_tank_selector, target_value: 4.0,
+         verification_signal: fuel.selector_position, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: descent.mixture_rich, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: laminar_manual}
+  - phase: APPROACH
+    actions:
+      - {kind: verify, action_id: approach.flap_speed_check,
+         failure_severity: advisory,
+         semantic_action: airspeed.flap_limit_check, verification_signal: airspeed.indicated_kt,
+         verification_maximum: 85.0, tolerance: 0.0, source_key: laminar_manual}
+      - {action_id: approach.fuel_selector_both, semantic_action: fuel.selector,
+         dataref: sim/cockpit/engine/fuel_tank_selector, target_value: 4.0,
+         verification_signal: fuel.selector_position, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: approach.mixture_rich, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: approach.flaps_10, semantic_action: wing.flaps,
+         dataref: sim/cockpit2/controls/flap_ratio, target_value: 0.333,
+         verification_signal: wing.flap_ratio, tolerance: 0.03, source_key: laminar_manual}
+  - phase: GO_AROUND
+    actions:
+      - {action_id: go_around.mixture_rich, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 1.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, source_key: laminar_manual}
+      - {action_id: go_around.flaps_20, semantic_action: wing.flaps,
+         dataref: sim/cockpit2/controls/flap_ratio, target_value: 0.667,
+         verification_signal: wing.flap_ratio, tolerance: 0.04,
+         source_key: engineering_validation}
+  - phase: STOP
+    actions:
+      - {action_id: stop.parking_brake, semantic_action: controls.parking_brake,
+         dataref: sim/cockpit2/controls/parking_brake_ratio, target_value: 1.0,
+         verification_signal: controls.parking_brake_ratio, tolerance: 0.02,
+         source_key: engineering_validation}
+  - phase: AFTER_LANDING
+    actions:
+      - {action_id: after_landing.flaps_up, semantic_action: wing.flaps,
+         dataref: sim/cockpit2/controls/flap_ratio, target_value: 0.0,
+         verification_signal: wing.flap_ratio, tolerance: 0.03, source_key: laminar_manual}
+      - {action_id: after_landing.strobe_off, semantic_action: lighting.strobe,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/switches/strobe_lights_on, target_value: 0.0,
+         verification_signal: lighting.strobe, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: after_landing.trim_reset, semantic_action: controls.elevator_trim,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/controls/elevator_trim, target_value: 0.0,
+         verification_signal: controls.elevator_trim_ratio, tolerance: 0.03,
+         source_key: laminar_manual}
+      - {action_id: after_landing.landing_light_off, semantic_action: lighting.landing,
+         failure_severity: advisory,
+         dataref: sim/cockpit2/switches/landing_lights_on, target_value: 0.0,
+         verification_signal: lighting.landing, tolerance: 0.01, source_key: laminar_manual}
+  - phase: SHUTDOWN
+    actions:
+      - {action_id: shutdown.throttle_idle, semantic_action: engine.throttle,
+         dataref: sim/cockpit2/engine/actuators/throttle_ratio, target_value: 0.08,
+         verification_signal: engine.throttle_ratio, tolerance: 0.03, source_key: laminar_manual}
+      - {action_id: shutdown.avionics_off, semantic_action: avionics.master,
+         dataref: sim/cockpit2/switches/avionics_power_on, target_value: 0.0,
+         verification_signal: avionics.master, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: shutdown.strobe_off, semantic_action: lighting.strobe,
+         dataref: sim/cockpit2/switches/strobe_lights_on, target_value: 0.0,
+         verification_signal: lighting.strobe, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: shutdown.landing_light_off, semantic_action: lighting.landing,
+         dataref: sim/cockpit2/switches/landing_lights_on, target_value: 0.0,
+         verification_signal: lighting.landing, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: shutdown.mixture_cutoff, semantic_action: engine.mixture,
+         dataref: sim/cockpit2/engine/actuators/mixture_ratio, target_value: 0.0,
+         verification_signal: engine.mixture_ratio, tolerance: 0.02, hold_seconds: 3.0,
+         outcome_signal: engine.rpm, outcome_maximum: 50.0, source_key: laminar_manual}
+      - {action_id: shutdown.ignition_off, semantic_action: ignition.key,
+         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 0.0,
+         verification_signal: ignition.key_position, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: shutdown.master_off, semantic_action: electrical.master,
+         dataref: sim/cockpit2/electrical/battery_on, target_value: 0.0,
+         verification_signal: electrical.master, tolerance: 0.01, source_key: laminar_manual}
+      - {action_id: shutdown.beacon_off, semantic_action: lighting.beacon,
+         dataref: sim/cockpit2/switches/beacon_on, target_value: 0.0,
+         verification_signal: lighting.beacon, tolerance: 0.01, source_key: laminar_manual}

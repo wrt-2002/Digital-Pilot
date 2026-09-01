@@ -1,0 +1,13 @@
+schema_version: "1.0"
+coordinate_system:
+  width: 2000
+  height: 1100
+  origin: top_left
+regions:
+  primary_flight_instruments: [760, 60, 520, 340]
+  lower_left_panel: [280, 450, 420, 420]
+  engine_controls: [1700, 780, 260, 220]
+  engine_instruments: [1280, 420, 320, 260]
+  checklist: [1500, 300, 400, 540]
+  outside_forward: [0, 0, 2000, 430]
+source_note: "Virtual semantic layout; calibrate before empirical visual-latency claims"

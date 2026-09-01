@@ -1,0 +1,108 @@
+schema_version: "1.0"
+objects:
+  - object_id: c172.master_switch
+    category: cockpit_switch
+    semantic_control: electrical.master
+    semantic_signal: electrical.master
+    visual_region: lower_left_panel
+    visual_position: [0.19, 0.66]
+    visual_size: [0.035, 0.07]
+    action_capability: toggle
+    salience: 0.6
+  - object_id: c172.avionics_switch
+    category: cockpit_switch
+    semantic_control: avionics.master
+    semantic_signal: avionics.master
+    visual_region: lower_left_panel
+    visual_position: [0.25, 0.66]
+    visual_size: [0.035, 0.07]
+    action_capability: toggle
+    salience: 0.6
+  - object_id: c172.ignition_switch
+    category: cockpit_switch
+    semantic_control: ignition.key
+    semantic_signal: ignition.key_position
+    visual_region: lower_left_panel
+    visual_position: [0.16, 0.53]
+    visual_size: [0.06, 0.06]
+    action_capability: rotary
+    salience: 0.7
+  - object_id: c172.flap_lever
+    category: cockpit_switch
+    semantic_control: wing.flaps
+    semantic_signal: wing.flap_ratio
+    visual_region: engine_controls
+    visual_position: [0.82, 0.72]
+    visual_size: [0.04, 0.10]
+    action_capability: continuous
+    salience: 0.6
+  - object_id: c172.throttle_control
+    category: cockpit_switch
+    semantic_control: engine.throttle
+    semantic_signal: engine.throttle_ratio
+    visual_region: engine_controls
+    visual_position: [0.84, 0.80]
+    visual_size: [0.04, 0.08]
+    action_capability: continuous
+    salience: 0.7
+  - object_id: c172.mixture_control
+    category: cockpit_switch
+    semantic_control: engine.mixture
+    semantic_signal: engine.mixture_ratio
+    visual_region: engine_controls
+    visual_position: [0.90, 0.80]
+    visual_size: [0.04, 0.08]
+    action_capability: continuous
+    salience: 0.7
+  - object_id: c172.beacon_switch
+    category: cockpit_switch
+    semantic_control: lighting.beacon
+    semantic_signal: lighting.beacon
+    visual_region: lower_left_panel
+    visual_position: [0.30, 0.66]
+    visual_size: [0.035, 0.07]
+    action_capability: toggle
+    salience: 0.5
+  - object_id: c172.fuel_pump_switch
+    category: cockpit_switch
+    semantic_control: engine.fuel_pump
+    semantic_signal: engine.fuel_pump
+    visual_region: lower_left_panel
+    visual_position: [0.35, 0.66]
+    visual_size: [0.035, 0.07]
+    action_capability: toggle
+    salience: 0.6
+  - object_id: c172.oil_pressure_gauge
+    category: cockpit_instrument
+    semantic_signal: engine.oil_pressure_psi
+    visual_region: engine_instruments
+    visual_position: [0.72, 0.42]
+    visual_size: [0.07, 0.10]
+    salience: 0.8
+  - object_id: c172.airspeed_indicator
+    category: cockpit_instrument
+    semantic_signal: airspeed.indicated_kt
+    visual_region: primary_flight_instruments
+    visual_position: [0.405, 0.086]
+    visual_size: [0.09, 0.16]
+    salience: 0.9
+  - object_id: c172.attitude_indicator
+    category: cockpit_instrument
+    semantic_signal: attitude.pitch_deg
+    visual_region: primary_flight_instruments
+    visual_position: [0.50, 0.086]
+    visual_size: [0.09, 0.16]
+    salience: 0.9
+  - object_id: c172.heading_indicator
+    category: cockpit_instrument
+    semantic_signal: navigation.heading_deg
+    visual_region: primary_flight_instruments
+    visual_position: [0.50, 0.26]
+    visual_size: [0.09, 0.16]
+    salience: 0.8
+  - object_id: outside.runway_centerline
+    category: external_environment
+    visual_region: runway_centerline
+    visual_position: [0.5, 0.35]
+    visual_size: [0.2, 0.5]
+    salience: 1.0

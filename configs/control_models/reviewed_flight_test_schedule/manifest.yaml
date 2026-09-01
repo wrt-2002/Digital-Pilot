@@ -1,0 +1,11 @@
+control_model_id: reviewed_flight_test_schedule
+version: "0.1.0-pending-review"
+supported_aircraft: [xplane11.laminar.c172sp.steam]
+supported_tasks: [takeoff, climb, cruise, approach, go_around, landing, full_mission]
+input_schema: ReviewedFlightPhase+AircraftStateSnapshot/v1
+output_schema: ControlOutput/v1
+parameter_schema: configs/flight_tests/c172sp_steam_g12_g14.template.yaml
+timing_model: monotonic_watchdog_and_simulator_time
+limitations: [pending_independent_review, disabled, simulator_research_only]
+validation_status: pending
+parameters: {}

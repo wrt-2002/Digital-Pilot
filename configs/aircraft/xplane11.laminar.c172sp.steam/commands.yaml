@@ -1,0 +1,6 @@
+schema_version: "1.0"
+semantic_commands:
+  electrical.master.toggle: sim/electrical/batteries_toggle
+  avionics.master.toggle: sim/systems/avionics_toggle
+  lighting.beacon.toggle: sim/lights/beacon_lights_toggle
+phase1_policy: shadow_only

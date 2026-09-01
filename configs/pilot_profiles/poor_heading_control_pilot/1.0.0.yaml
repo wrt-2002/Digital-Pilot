@@ -1,0 +1,19 @@
+pilot_profile_id: poor_heading_control_pilot
+version: "1.0.0"
+skill_level: variant
+flight_experience_hours: 120.0
+competency_ratings: {checklist_knowledge: 0.75, cockpit_familiarity: 0.75, visual_scan: 0.65, instrument_interpretation: 0.7, procedural_sequence: 0.75, engine_start_procedure: 0.75, taxi_control: 0.55, runway_alignment: 0.45, airspeed_control: 0.65, pitch_control: 0.65, roll_control: 0.55, heading_control: 0.3, energy_management: 0.6, approach_stabilization: 0.55, flare_timing: 0.6, workload_management: 0.55, situation_awareness: 0.6}
+visual_encoding_speed: 0.9
+memory_retrieval_speed: 0.9
+production_execution_time: 0.085
+motor_preparation_time: 0.14
+motor_initiation_time: 0.07
+motor_execution_accuracy: 0.85
+control_gain_profile: {pitch: 1.0, roll: 1.35, yaw: 1.4}
+risk_tolerance: 0.4
+attention_strategy: instrument_first
+workload_sensitivity: 1.25
+random_seed: 177
+stochastic_variation: 0.13
+competency_variants: [poor_heading_control]
+

@@ -1,0 +1,19 @@
+pilot_profile_id: slow_visual_scan_pilot
+version: "1.0.0"
+skill_level: variant
+flight_experience_hours: 250.0
+competency_ratings: {checklist_knowledge: 0.8, cockpit_familiarity: 0.8, visual_scan: 0.4, instrument_interpretation: 0.75, procedural_sequence: 0.8, engine_start_procedure: 0.8, taxi_control: 0.7, runway_alignment: 0.65, airspeed_control: 0.7, pitch_control: 0.7, roll_control: 0.7, heading_control: 0.65, energy_management: 0.65, approach_stabilization: 0.65, flare_timing: 0.65, workload_management: 0.55, situation_awareness: 0.55}
+visual_encoding_speed: 0.5
+memory_retrieval_speed: 1.0
+production_execution_time: 0.075
+motor_preparation_time: 0.12
+motor_initiation_time: 0.06
+motor_execution_accuracy: 0.95
+control_gain_profile: {pitch: 1.0, roll: 1.0, yaw: 1.0}
+risk_tolerance: 0.3
+attention_strategy: fixed
+workload_sensitivity: 1.3
+random_seed: 175
+stochastic_variation: 0.08
+competency_variants: [slow_visual_encoding]
+

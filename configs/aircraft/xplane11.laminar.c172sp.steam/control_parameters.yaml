@@ -1,0 +1,9 @@
+schema_version: "1.0"
+models:
+  cascaded_pid:
+    pitch_kp: 0.04
+    roll_kp: 0.05
+    heading_kp: 0.01
+    validation_status: uncalibrated_shadow
+  null:
+    validation_status: safe_default

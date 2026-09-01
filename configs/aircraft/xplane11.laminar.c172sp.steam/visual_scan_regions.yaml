@@ -1,0 +1,11 @@
+schema_version: "1.0"
+strategies:
+  outside_first:
+    default: [outside_forward, primary_flight_instruments, engine_instruments]
+    takeoff: [outside_forward, runway_centerline, airspeed, attitude, heading]
+  instrument_first:
+    default: [primary_flight_instruments, outside_forward]
+  fixed:
+    default: [airspeed, attitude, altitude, heading, vertical_speed, engine_instruments, outside_forward]
+  event_driven:
+    default: [warnings, outside_forward, primary_flight_instruments]

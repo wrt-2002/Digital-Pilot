@@ -1,0 +1,12 @@
+safety_profile_id: controlled_ground
+version: "1.0.0"
+allowed_modes: [controlled_ground]
+xpc_writes: capability_gated
+closed_loop: stage_gated
+human_approval_required: true
+authorization_must_match_run_id: true
+state_freshness_required: true
+write_audit_required: true
+watchdog_required: true
+emergency_stop_required: true
+default_policy: deny

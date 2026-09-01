@@ -1,0 +1,18 @@
+mission_id: phase1_preflight_takeoff_shadow
+version: "1.0.0"
+phases:
+  - preflight
+  - engine_start
+  - taxi
+  - takeoff
+  - initial_climb
+  - climb
+  - cruise
+  - descent
+  - approach
+  - flare
+  - landing_roll
+  - go_around
+  - shutdown
+enabled_phase1_phases: [preflight, takeoff_shadow]
+

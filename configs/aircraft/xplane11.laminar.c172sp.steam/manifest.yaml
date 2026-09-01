@@ -1,0 +1,6 @@
+schema_version: "1.0"
+package_id: xplane11.laminar.c172sp.steam
+version: "1.0.0"
+aircraft_family: cessna_172
+avionics: steam
+status: shadow_validated

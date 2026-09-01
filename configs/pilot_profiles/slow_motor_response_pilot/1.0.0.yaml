@@ -1,0 +1,19 @@
+pilot_profile_id: slow_motor_response_pilot
+version: "1.0.0"
+skill_level: variant
+flight_experience_hours: 250.0
+competency_ratings: {checklist_knowledge: 0.8, cockpit_familiarity: 0.8, visual_scan: 0.8, instrument_interpretation: 0.8, procedural_sequence: 0.75, engine_start_procedure: 0.75, taxi_control: 0.55, runway_alignment: 0.6, airspeed_control: 0.6, pitch_control: 0.6, roll_control: 0.6, heading_control: 0.6, energy_management: 0.65, approach_stabilization: 0.6, flare_timing: 0.5, workload_management: 0.6, situation_awareness: 0.75}
+visual_encoding_speed: 1.0
+memory_retrieval_speed: 1.0
+production_execution_time: 0.075
+motor_preparation_time: 0.3
+motor_initiation_time: 0.18
+motor_execution_accuracy: 0.88
+control_gain_profile: {pitch: 0.9, roll: 0.9, yaw: 0.9}
+risk_tolerance: 0.25
+attention_strategy: outside_first
+workload_sensitivity: 1.2
+random_seed: 176
+stochastic_variation: 0.1
+competency_variants: [slow_motor_response]
+

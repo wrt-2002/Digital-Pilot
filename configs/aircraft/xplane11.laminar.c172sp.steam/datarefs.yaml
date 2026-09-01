@@ -1,0 +1,56 @@
+schema_version: "1.0"
+bindings:
+  - {semantic_signal: simulator.time_s, dataref: sim/time/total_running_time_sec, unit: s, writable: false}
+  - {semantic_signal: simulator.paused, dataref: sim/time/paused, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: attitude.pitch_deg, dataref: sim/flightmodel/position/theta, unit: deg, writable: false}
+  - {semantic_signal: attitude.roll_deg, dataref: sim/flightmodel/position/phi, unit: deg, writable: false}
+  - {semantic_signal: navigation.heading_deg, dataref: sim/flightmodel/position/mag_psi, unit: deg_magnetic, writable: false}
+  - {semantic_signal: airspeed.indicated_kt, dataref: sim/flightmodel/position/indicated_airspeed2, unit: kt, writable: false}
+  - {semantic_signal: airspeed.true_kt, dataref: sim/flightmodel/position/true_airspeed, unit: kt, writable: false, scale: 1.9438444924}
+  - {semantic_signal: velocity.local_x_mps, dataref: sim/flightmodel/position/local_vx, unit: m/s, writable: false}
+  - {semantic_signal: velocity.local_y_mps, dataref: sim/flightmodel/position/local_vy, unit: m/s, writable: false}
+  - {semantic_signal: velocity.local_z_mps, dataref: sim/flightmodel/position/local_vz, unit: m/s, writable: false}
+  - {semantic_signal: simulator.planepath_override, dataref: sim/operation/override/override_planepath, unit: bool, writable: false, shape: array, index: 0}
+  - {semantic_signal: altitude.msl_ft, dataref: sim/flightmodel/misc/h_ind, unit: ft, writable: false}
+  - {semantic_signal: altitude.agl_ft, dataref: sim/flightmodel/position/y_agl, unit: ft, writable: false, scale: 3.280839895}
+  - {semantic_signal: vertical_speed.fpm, dataref: sim/flightmodel/position/vh_ind_fpm, unit: ft/min, writable: false}
+  - {semantic_signal: electrical.master, dataref: sim/cockpit2/electrical/battery_on, unit: bool, writable: false, shape: array, index: 0, value_type: bool}
+  - {semantic_signal: avionics.master, dataref: sim/cockpit2/switches/avionics_power_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: doors.cabin_open, dataref: sim/cockpit2/annunciators/cabin_door_open, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: ignition.key_position, dataref: sim/cockpit2/engine/actuators/ignition_key, unit: enum, writable: false, shape: array, index: 0}
+  - {semantic_signal: engine.throttle_ratio, dataref: sim/cockpit2/engine/actuators/throttle_ratio, unit: ratio, writable: false, shape: array, index: 0}
+  - {semantic_signal: engine.mixture_ratio, dataref: sim/cockpit2/engine/actuators/mixture_ratio, unit: ratio, writable: false, shape: array, index: 0}
+  - {semantic_signal: engine.fuel_pump, dataref: sim/cockpit2/engine/actuators/fuel_pump_on, unit: bool, writable: false, shape: array, index: 0, value_type: bool}
+  - {semantic_signal: engine.oil_pressure_psi, dataref: sim/cockpit2/engine/indicators/oil_pressure_psi, unit: psi, writable: false, shape: array, index: 0}
+  - {semantic_signal: wing.flap_ratio, dataref: sim/cockpit2/controls/flap_ratio, unit: ratio, writable: false}
+  - {semantic_signal: fuel.total_lb, dataref: sim/flightmodel/weight/m_fuel_total, unit: lb, writable: false, scale: 2.2046226218}
+  - {semantic_signal: fuel.selector_position, dataref: sim/cockpit/engine/fuel_tank_selector, unit: enum, writable: false}
+  - {semantic_signal: lighting.beacon, dataref: sim/cockpit2/switches/beacon_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: lighting.strobe, dataref: sim/cockpit2/switches/strobe_lights_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: lighting.landing, dataref: sim/cockpit2/switches/landing_lights_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: lighting.navigation, dataref: sim/cockpit2/switches/navigation_lights_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: lighting.taxi, dataref: sim/cockpit2/switches/taxi_light_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: automation.autopilot_engaged, dataref: sim/cockpit2/autopilot/servos_on, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: pilot_input.pitch, dataref: sim/joystick/yoke_pitch_ratio, unit: ratio, writable: false}
+  - {semantic_signal: pilot_input.roll, dataref: sim/joystick/yoke_roll_ratio, unit: ratio, writable: false}
+  - {semantic_signal: pilot_input.yaw, dataref: sim/joystick/yoke_heading_ratio, unit: ratio, writable: false}
+  - {semantic_signal: ground.speed_mps, dataref: sim/flightmodel/position/groundspeed, unit: m/s, writable: false}
+  - {semantic_signal: controls.parking_brake_ratio, dataref: sim/cockpit2/controls/parking_brake_ratio, unit: ratio, writable: false}
+  - {semantic_signal: engine.running, dataref: sim/flightmodel/engine/ENGN_running, unit: bool, writable: false, shape: array, index: 0, value_type: bool}
+  - {semantic_signal: engine.rpm, dataref: sim/cockpit2/engine/indicators/engine_speed_rpm, unit: rpm, writable: false, shape: array, index: 0}
+  - {semantic_signal: airframe.on_ground, dataref: sim/flightmodel/failures/onground_any, unit: bool, writable: false, value_type: bool}
+  - {semantic_signal: gear.nose_compression_m, dataref: sim/flightmodel2/gear/tire_vertical_deflection_mtr, unit: m, writable: false, shape: array, expected_length: 3, index: 0}
+  - {semantic_signal: gear.left_compression_m, dataref: sim/flightmodel2/gear/tire_vertical_deflection_mtr, unit: m, writable: false, shape: array, expected_length: 3, index: 1}
+  - {semantic_signal: gear.right_compression_m, dataref: sim/flightmodel2/gear/tire_vertical_deflection_mtr, unit: m, writable: false, shape: array, expected_length: 3, index: 2}
+  - {semantic_signal: controls.elevator_trim_ratio, dataref: sim/cockpit2/controls/elevator_trim, unit: ratio, writable: false}
+  - {semantic_signal: instruments.barometer_inhg, dataref: sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot, unit: inhg, writable: false}
+  - {semantic_signal: instruments.vacuum_inhg, dataref: sim/cockpit2/gauges/indicators/suction_1_ratio, unit: inhg, writable: false}
+  - {semantic_signal: controls.left_brake_ratio, dataref: sim/cockpit2/controls/left_brake_ratio, unit: ratio, writable: false}
+  - {semantic_signal: controls.right_brake_ratio, dataref: sim/cockpit2/controls/right_brake_ratio, unit: ratio, writable: false}
+  - {semantic_signal: weather.wind_speed_kt, dataref: sim/weather/wind_speed_kt, unit: kt, writable: false}
+  - {semantic_signal: weather.wind_direction_deg, dataref: sim/weather/wind_direction_degt, unit: deg_true, writable: false}
+  - {semantic_signal: weather.temperature_c, dataref: sim/weather/temperature_ambient_c, unit: deg_c, writable: false}
+  - {semantic_signal: weather.sea_level_pressure_inhg, dataref: sim/weather/barometer_sealevel_inhg, unit: inhg, writable: false}
+  - {semantic_signal: weather.visibility_m, dataref: sim/weather/visibility_reported_m, unit: m, writable: false}
+  - {semantic_signal: position.latitude_deg, dataref: sim/flightmodel/position/latitude, unit: deg, writable: false}
+  - {semantic_signal: position.longitude_deg, dataref: sim/flightmodel/position/longitude, unit: deg, writable: false}

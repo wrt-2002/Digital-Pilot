@@ -1,0 +1,7 @@
+schema_version: "1.0"
+acf_path: "Aircraft/Laminar Research/Cessna 172SP/Cessna_172SP.acf"
+simulator: X-Plane 11.55r2
+model: Laminar Research Cessna 172SP
+match:
+  icao: C172
+  description_contains: Cessna 172SP

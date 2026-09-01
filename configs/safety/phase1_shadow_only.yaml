@@ -1,0 +1,7 @@
+safety_profile_id: phase1_shadow_only
+version: "1.0.0"
+allowed_modes: [offline, shadow]
+xpc_writes: prohibited
+closed_loop: prohibited
+human_approval_required_for_future_closed_loop: true
+

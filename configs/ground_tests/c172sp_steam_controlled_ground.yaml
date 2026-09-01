@@ -1,0 +1,99 @@
+schema_version: "1.0"
+profile_id: c172sp_steam_controlled_ground
+version: "1.0.1"
+engineering_basis:
+  - User authorized conservative engineering inference for isolated X-Plane testing on 2026-08-25.
+  - XPlaneConnect CTRL protocol ranges are used only as outer protocol bounds, not as test amplitudes.
+  - Initial flight-control excursions are limited to five percent and must return to neutral.
+  - Taxi speed is capped at 3 kt and does not authorize runway entry or takeoff.
+  - The 3 m/20 s route was calibrated from RUN_ID 20260825-164406, which moved approximately 2.8 m in 12 s at 0.06 throttle and completed a verified automatic stop.
+g9:
+  enabled: true
+  approval_status: approved
+  semantic_action: lighting.beacon.set
+  dataref: sim/cockpit2/switches/beacon_on
+  readback_signal: lighting.beacon
+  allowed_values: [0.0, 1.0]
+  tolerance: 0.01
+  lease_ttl_s: 5.0
+  max_writes: 3
+  restoration: exact_original
+g10:
+  enabled: true
+  approval_status: approved
+  axes:
+    pitch:
+      enabled: true
+      approval_status: approved
+      dataref: CTRL:0
+      readback_signal: pilot_input.pitch
+      readback_dataref: sim/joystick/yoke_pitch_ratio
+      ctrl_index: 0
+      neutral: 0.0
+      step: 0.05
+      minimum: -0.05
+      maximum: 0.05
+      max_rate_per_s: 0.10
+      hold_s: 0.25
+      tolerance: 0.02
+      deadband: 0.01
+      watchdog_s: 2.0
+    roll:
+      enabled: true
+      approval_status: approved
+      dataref: CTRL:0
+      readback_signal: pilot_input.roll
+      readback_dataref: sim/joystick/yoke_roll_ratio
+      ctrl_index: 1
+      neutral: 0.0
+      step: 0.05
+      minimum: -0.05
+      maximum: 0.05
+      max_rate_per_s: 0.10
+      hold_s: 0.25
+      tolerance: 0.02
+      deadband: 0.01
+      watchdog_s: 2.0
+    yaw:
+      enabled: true
+      approval_status: approved
+      dataref: CTRL:0
+      readback_signal: pilot_input.yaw
+      readback_dataref: sim/joystick/yoke_heading_ratio
+      ctrl_index: 2
+      neutral: 0.0
+      step: 0.05
+      minimum: -0.05
+      maximum: 0.05
+      max_rate_per_s: 0.10
+      hold_s: 0.25
+      tolerance: 0.02
+      deadband: 0.01
+      watchdog_s: 2.0
+g11:
+  enabled: true
+  approval_status: approved
+  route_id: calibrated_apron_3m_with_stop
+  maximum_speed_kt: 3.0
+  maximum_heading_error_deg: 5.0
+  maximum_lateral_error_m: 1.0
+  maximum_turn_rate_deg_s: 5.0
+  stopping_distance_m: 5.0
+  abort_speed_kt: 3.5
+  watchdog_s: 1.0
+  target_distance_m: 3.0
+  maximum_duration_s: 20.0
+  throttle_dataref: sim/cockpit2/engine/actuators/throttle_ratio
+  throttle_readback_dataref: sim/cockpit2/engine/actuators/throttle_ratio
+  brake_dataref: sim/cockpit2/controls/parking_brake_ratio
+  brake_readback_dataref: sim/cockpit2/controls/parking_brake_ratio
+  latitude_dataref: sim/flightmodel/position/latitude
+  longitude_dataref: sim/flightmodel/position/longitude
+  heading_dataref: sim/flightmodel/position/mag_psi
+  groundspeed_dataref: sim/flightmodel/position/groundspeed
+  idle_throttle: 0.0
+  taxi_throttle: 0.06
+  brake_released: 0.0
+  brake_stopped: 1.0
+  turn_input: 0.03
+  turn_hold_s: 1.0

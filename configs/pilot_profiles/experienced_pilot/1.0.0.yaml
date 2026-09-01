@@ -1,0 +1,19 @@
+pilot_profile_id: experienced_pilot
+version: "1.0.0"
+skill_level: experienced
+flight_experience_hours: 1500.0
+competency_ratings: {checklist_knowledge: 0.95, cockpit_familiarity: 0.95, visual_scan: 0.95, instrument_interpretation: 0.95, procedural_sequence: 0.95, engine_start_procedure: 0.95, taxi_control: 0.92, runway_alignment: 0.95, airspeed_control: 0.94, pitch_control: 0.94, roll_control: 0.94, heading_control: 0.94, energy_management: 0.92, approach_stabilization: 0.93, flare_timing: 0.92, workload_management: 0.94, situation_awareness: 0.95}
+visual_encoding_speed: 1.2
+memory_retrieval_speed: 1.2
+production_execution_time: 0.06
+motor_preparation_time: 0.09
+motor_initiation_time: 0.045
+motor_execution_accuracy: 0.985
+control_gain_profile: {pitch: 0.95, roll: 0.95, yaw: 0.95}
+risk_tolerance: 0.35
+attention_strategy: event_driven
+workload_sensitivity: 0.8
+random_seed: 174
+stochastic_variation: 0.03
+competency_variants: []
+

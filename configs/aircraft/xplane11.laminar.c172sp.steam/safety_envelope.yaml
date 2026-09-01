@@ -1,0 +1,8 @@
+schema_version: "1.0"
+profile_id: c172sp.phase1.shadow
+version: "1.0.0"
+write_authority: prohibited
+validation_status: shadow_only
+notes:
+  - No value in this file authorizes closed-loop flight.
+  - Operational limits require aircraft documentation and human approval.

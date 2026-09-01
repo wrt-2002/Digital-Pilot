@@ -1,0 +1,69 @@
+rule_defaults: &defaults
+  revision: "1.0.0"
+  status: active
+  scope: reusable
+  required_buffers: [goal]
+  required_resources: [production]
+  resource_locks: [production]
+  priority: 100
+  conflict_group: null
+  expected_duration: {distribution: fixed, value_ms: 50}
+  duration_distribution: {distribution: fixed, value_ms: 50}
+  competencies: [checklist_knowledge, visual_scan, procedural_sequence]
+  strategy_tags: []
+  aircraft_constraints: []
+  task_constraints: [preflight]
+  source_reference: "Xu et al. (2024), Appendix B, Table 6; QN-ACTR production flow"
+  evidence_level: paper_mechanism
+  test_cases: []
+  layer: core
+rules:
+  - <<: *defaults
+    rule_id: core.preflight.attend_checklist
+    description: Attend the current checklist object.
+    conditions: {all: [{path: goal.phase, equals: ATTEND_CHECKLIST}]}
+    actions:
+      - {type: request_visual_attention, target_from: current_sop_step.checklist_object}
+      - {type: update_goal, field: phase, value: ENCODE_CHECKLIST_ITEM}
+  - <<: *defaults
+    rule_id: core.preflight.encode_checklist_item
+    description: Encode checklist text into the visual buffer.
+    conditions: {all: [{path: goal.phase, equals: ENCODE_CHECKLIST_ITEM}]}
+    actions:
+      - {type: request_visual_attention, target: checklist.current_item}
+      - {type: update_goal, field: phase, value: FORM_ITEM_REPRESENTATION}
+  - <<: *defaults
+    rule_id: core.preflight.form_item_representation
+    description: Build an imaginal representation of the item.
+    conditions: {all: [{path: goal.phase, equals: FORM_ITEM_REPRESENTATION}]}
+    actions:
+      - {type: build_imaginal, source: current_sop_step}
+      - {type: update_goal, field: phase, value: ATTEND_AIRCRAFT_COMPONENT}
+  - <<: *defaults
+    rule_id: core.preflight.attend_aircraft_component
+    description: Shift visual attention to the semantic aircraft component.
+    conditions: {all: [{path: goal.phase, equals: ATTEND_AIRCRAFT_COMPONENT}]}
+    actions:
+      - {type: request_visual_attention, target_from: current_sop_step.target_component}
+      - {type: update_goal, field: phase, value: ENCODE_COMPONENT_STATE}
+  - <<: *defaults
+    rule_id: core.preflight.encode_component_state
+    description: Encode component state.
+    conditions: {all: [{path: goal.phase, equals: ENCODE_COMPONENT_STATE}]}
+    actions:
+      - {type: request_visual_attention, target_from: current_sop_step.target_component}
+      - {type: update_goal, field: phase, value: FORM_STATUS_REPRESENTATION}
+  - <<: *defaults
+    rule_id: core.preflight.form_status_representation
+    description: Compare perceived and expected semantic states.
+    conditions: {all: [{path: goal.phase, equals: FORM_STATUS_REPRESENTATION}]}
+    actions:
+      - {type: build_imaginal, source: perceived_component_state}
+      - {type: update_goal, field: phase, value: DECIDE_AND_ACT_OR_ADVANCE}
+  - <<: *defaults
+    rule_id: core.preflight.decide_and_act_or_advance
+    description: Request a semantic action when needed or advance.
+    conditions: {all: [{path: goal.phase, equals: DECIDE_AND_ACT_OR_ADVANCE}]}
+    actions:
+      - {type: manual_request, action_from: current_sop_step.semantic_action}
+

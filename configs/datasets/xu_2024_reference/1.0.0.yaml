@@ -1,0 +1,59 @@
+dataset_id: xu_2024_reference
+version: "1.0.0"
+source: "Xu et al. (2024), DOI 10.58940/2329-258X.2026, Tables 1-5"
+usage: paper_replication_validation_only
+records:
+  - task: preflight
+    measure: total_time_s
+    sample_size: 18
+    cohort: preflight_all_participants
+    source_location: "Appendix B / preflight timing comparison"
+    human_mean: 64.13
+    human_sd: 5.18
+    model_mean: 69.84
+  - task: takeoff_climb
+    measure: total_time_s
+    sample_size: 13
+    cohort: takeoff_climb_after_outlier_exclusion
+    source_location: "takeoff and climb timing table"
+    human_mean: 231.9
+    human_sd: 7.8
+    model_mean: 241.2
+  - task: takeoff_climb
+    measure: airspeed_kt
+    sample_size: 13
+    cohort: takeoff_climb_after_outlier_exclusion
+    source_location: "flight performance comparison table"
+    human_mean: 72.4
+    human_sd: 3.1
+    model_mean: 74.9
+  - task: takeoff_climb
+    measure: pitch_deg
+    sample_size: 13
+    cohort: takeoff_climb_after_outlier_exclusion
+    source_location: "flight performance comparison table"
+    human_mean: 9.1
+    human_sd: 0.7
+    model_mean: 7.9
+  - task: takeoff_climb
+    measure: heading_deg
+    sample_size: 13
+    cohort: takeoff_climb_after_outlier_exclusion
+    source_location: "flight performance comparison table"
+    human_mean: 74.5
+    human_sd: 3.8
+    model_mean: 73.9
+  - task: preflight
+    measure: nasa_tlx
+    sample_size: 13
+    cohort: nasa_tlx_comparison_t12
+    source_location: "NASA-TLX comparison, t(12)"
+    human_mean: 25.0
+    human_sd: 7.4
+  - task: takeoff
+    measure: nasa_tlx
+    sample_size: 13
+    cohort: nasa_tlx_comparison_t12
+    source_location: "NASA-TLX comparison, t(12)"
+    human_mean: 40.4
+    human_sd: 14.5

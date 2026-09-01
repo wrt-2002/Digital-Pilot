@@ -1,0 +1,9 @@
+schema_version: "1.0"
+scenarios:
+  - {scenario_id: omission, deviation: "checklist omission", signal: production_none, expected_category: rule}
+  - {scenario_id: sequence_error, deviation: "state sequence error", signal: observation, expected_category: knowledge}
+  - {scenario_id: delayed_response, deviation: "control response delayed", signal: observation, expected_category: control}
+  - {scenario_id: perception_miss, deviation: "instrument not perceived", signal: observation, expected_category: perception}
+  - {scenario_id: rule_selection_error, deviation: "no rule selected", signal: production_none, expected_category: rule}
+  - {scenario_id: motor_failure, deviation: "manual action failed", signal: motor_failed, expected_category: motor}
+  - {scenario_id: control_deviation, deviation: "control deviation", signal: observation, expected_category: control}

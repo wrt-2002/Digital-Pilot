@@ -1,0 +1,153 @@
+schema_version: "1.0"
+sop_package_id: c172sp.steam.phase1_preflight
+version: "1.0.0"
+compatible_aircraft: [xplane11.laminar.c172sp.steam]
+task: preflight
+steps:
+  - step_id: preflight.ignition_off
+    checklist_text: "Ignition switch - OFF"
+    target_component: c172.ignition_switch
+    expected_state: 0.0
+    semantic_action: {semantic_control: ignition.key, target_state: 0.0}
+    verification: ignition.key_position
+    verification_predicate: {operator: equals, value: 0.0}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [checklist_knowledge, cockpit_familiarity, procedural_sequence]
+  - step_id: preflight.avionics_off
+    checklist_text: "Avionics master - OFF"
+    target_component: c172.avionics_switch
+    expected_state: false
+    semantic_action: {semantic_control: avionics.master, target_state: false}
+    verification: avionics.master
+    verification_predicate: {operator: equals, value: false}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [checklist_knowledge, cockpit_familiarity]
+  - step_id: preflight.master_on
+    checklist_text: "Master switch - ON"
+    target_component: c172.master_switch
+    expected_state: true
+    semantic_action: {semantic_control: electrical.master, target_state: true}
+    verification: electrical.master
+    verification_predicate: {operator: equals, value: true}
+    timeout: 10.0
+    failure_action: abort
+    competencies: [checklist_knowledge, cockpit_familiarity, procedural_sequence]
+  - step_id: preflight.fuel_check
+    checklist_text: "Fuel quantity - CHECK"
+    target_component: state.fuel.total_lb
+    expected_state: checked
+    semantic_action: null
+    verification: fuel.total_lb
+    verification_predicate: {operator: finite_observation}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [instrument_interpretation, procedural_sequence]
+  - step_id: preflight.flaps_up
+    checklist_text: "Flaps - UP"
+    target_component: c172.flap_lever
+    expected_state: 0.0
+    semantic_action: {semantic_control: wing.flaps, target_state: 0.0}
+    verification: wing.flap_ratio
+    verification_predicate: {operator: equals, value: 0.0}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [checklist_knowledge, cockpit_familiarity]
+  - step_id: preflight.throttle_quarter_inch
+    checklist_text: "Throttle - OPEN 1/4 INCH"
+    target_component: c172.throttle_control
+    expected_state: 0.25
+    semantic_action: {semantic_control: engine.throttle, target_state: 0.25}
+    verification: engine.throttle_ratio
+    verification_predicate: {operator: equals, value: 0.25}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [cockpit_familiarity, motor_control]
+  - step_id: preflight.mixture_cutoff
+    checklist_text: "Mixture - IDLE CUTOFF"
+    target_component: c172.mixture_control
+    expected_state: 0.0
+    semantic_action: {semantic_control: engine.mixture, target_state: 0.0}
+    verification: engine.mixture_ratio
+    verification_predicate: {operator: equals, value: 0.0}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [checklist_knowledge, cockpit_familiarity]
+  - step_id: preflight.beacon_on
+    checklist_text: "Beacon light - ON"
+    target_component: c172.beacon_switch
+    expected_state: true
+    semantic_action: {semantic_control: lighting.beacon, target_state: true}
+    verification: lighting.beacon
+    verification_predicate: {operator: equals, value: true}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [checklist_knowledge, cockpit_familiarity]
+  - step_id: preflight.fuel_pump_on
+    checklist_text: "Auxiliary fuel pump - ON"
+    target_component: c172.fuel_pump_switch
+    expected_state: true
+    semantic_action: {semantic_control: engine.fuel_pump, target_state: true}
+    verification: engine.fuel_pump
+    verification_predicate: {operator: equals, value: true}
+    timeout: 10.0
+    failure_action: abort
+    competencies: [checklist_knowledge, cockpit_familiarity]
+  - step_id: preflight.prime_mixture
+    checklist_text: "Mixture - FULL RICH 5 SECONDS, THEN IDLE CUTOFF"
+    target_component: c172.mixture_control
+    expected_state: 0.0
+    semantic_action: null
+    actions:
+      - {semantic_control: engine.mixture, target_state: 1.0, hold_seconds: 5.0}
+      - {semantic_control: engine.mixture, target_state: 0.0}
+    verification: engine.mixture_ratio
+    verification_predicate: {operator: equals, value: 0.0}
+    timeout: 15.0
+    failure_action: abort
+    competencies: [procedural_sequence, timing, motor_control]
+  - step_id: preflight.fuel_pump_off
+    checklist_text: "Auxiliary fuel pump - OFF"
+    target_component: c172.fuel_pump_switch
+    expected_state: false
+    semantic_action: {semantic_control: engine.fuel_pump, target_state: false}
+    verification: engine.fuel_pump
+    verification_predicate: {operator: equals, value: false}
+    timeout: 10.0
+    failure_action: abort
+    competencies: [checklist_knowledge, procedural_sequence]
+  - step_id: preflight.engine_start
+    checklist_text: "Ignition - START; MIXTURE ADVANCE; IGNITION - CHECK"
+    target_component: c172.ignition_switch
+    expected_state: 3.0
+    semantic_action: null
+    actions:
+      - {semantic_control: ignition.key, target_state: 4.0}
+      - {semantic_control: engine.mixture, target_state: 1.0}
+      - {semantic_control: ignition.key, target_state: 3.0}
+    verification: ignition.key_position
+    verification_predicate: {operator: equals, value: 3.0}
+    timeout: 20.0
+    failure_action: emergency_stop
+    competencies: [procedural_sequence, timing, cockpit_familiarity]
+  - step_id: preflight.oil_pressure_check
+    checklist_text: "Oil pressure - CHECK"
+    target_component: c172.oil_pressure_gauge
+    expected_state: within_limit
+    semantic_action: null
+    verification: engine.oil_pressure_psi
+    verification_predicate: {operator: within_limit, limit_name: engine.oil_pressure_psi}
+    timeout: 10.0
+    failure_action: emergency_stop
+    competencies: [instrument_interpretation, procedural_sequence]
+  - step_id: preflight.avionics_on
+    checklist_text: "Avionics master - ON"
+    target_component: c172.avionics_switch
+    expected_state: true
+    semantic_action: {semantic_control: avionics.master, target_state: true}
+    verification: avionics.master
+    verification_predicate: {operator: equals, value: true}
+    timeout: 10.0
+    failure_action: manual_required
+    competencies: [checklist_knowledge, cockpit_familiarity, procedural_sequence]

@@ -1,0 +1,46 @@
+schema_version: "1.0"
+controls:
+  electrical.master:
+    kind: discrete
+    actions: [toggle, set_on, set_off]
+    verification_signal: electrical.master
+  avionics.master:
+    kind: discrete
+    actions: [toggle, set_on, set_off]
+    verification_signal: avionics.master
+  ignition.key:
+    kind: discrete
+    actions: [set_off, set_left, set_right, set_both, set_start]
+    verification_signal: ignition.key_position
+  wing.flaps:
+    kind: continuous
+    range: [0.0, 1.0]
+    verification_signal: wing.flap_ratio
+  engine.throttle:
+    kind: continuous
+    range: [0.0, 1.0]
+    verification_signal: engine.throttle_ratio
+  engine.mixture:
+    kind: continuous
+    range: [0.0, 1.0]
+    verification_signal: engine.mixture_ratio
+  lighting.beacon:
+    kind: discrete
+    actions: [toggle, set_on, set_off]
+    verification_signal: lighting.beacon
+  engine.fuel_pump:
+    kind: discrete
+    actions: [toggle, set_on, set_off]
+    verification_signal: engine.fuel_pump
+  flight.pitch:
+    kind: continuous
+    range: [-1.0, 1.0]
+    verification_signal: attitude.pitch_deg
+  flight.roll:
+    kind: continuous
+    range: [-1.0, 1.0]
+    verification_signal: attitude.roll_deg
+  flight.yaw:
+    kind: continuous
+    range: [-1.0, 1.0]
+    verification_signal: navigation.heading_deg

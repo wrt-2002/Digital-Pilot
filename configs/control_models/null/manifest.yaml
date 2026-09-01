@@ -1,0 +1,11 @@
+control_model_id: null
+version: "1.0.0"
+supported_aircraft: ["*"]
+supported_tasks: ["*"]
+input_schema: FlightGuidanceCommand+AircraftStateSnapshot/v1
+output_schema: ControlOutput/v1
+parameter_schema: none
+timing_model: immediate
+limitations: [produces_zero_output]
+validation_status: safe_default
+

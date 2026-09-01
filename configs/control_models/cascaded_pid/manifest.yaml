@@ -1,0 +1,12 @@
+control_model_id: cascaded_pid
+version: "1.0.0"
+supported_aircraft: ["*"]
+supported_tasks: [takeoff, climb, cruise, descent, approach]
+input_schema: FlightGuidanceCommand+AircraftStateSnapshot/v1
+output_schema: ControlOutput/v1
+parameter_schema: cascaded_pid/v1
+timing_model: cognitive_loop
+limitations: [uncalibrated, shadow_only, not_flight_certified]
+validation_status: shadow_only
+parameters: {pitch_kp: 0.04, roll_kp: 0.05, heading_kp: 0.01}
+

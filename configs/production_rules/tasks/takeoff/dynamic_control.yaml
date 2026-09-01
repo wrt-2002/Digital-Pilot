@@ -1,0 +1,25 @@
+rules:
+  - rule_id: tasks.takeoff.dynamic_control
+    revision: "1.0.0"
+    status: active
+    scope: reusable
+    description: Request one configured dynamic-control shadow cycle.
+    conditions: {all: [{path: goal.phase, equals: TAKEOFF_SHADOW}]}
+    actions:
+      - {type: update_goal, field: phase, value: TAKEOFF_SHADOW}
+    required_buffers: [goal, visual]
+    required_resources: [vision, production, motor]
+    resource_locks: [production]
+    priority: 100
+    conflict_group: takeoff_control_strategy
+    expected_duration: {distribution: fixed, value_ms: 50}
+    duration_distribution: {distribution: fixed, value_ms: 50}
+    competencies: [visual_scan, airspeed_control, pitch_control, roll_control, heading_control]
+    strategy_tags: [outside_first]
+    aircraft_constraints: []
+    task_constraints: [takeoff]
+    source_reference: "Xu et al. (2024), Appendix B, Table 7"
+    evidence_level: paper_mechanism_engineering_extension
+    test_cases: []
+    layer: task
+

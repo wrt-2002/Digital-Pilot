@@ -1,0 +1,61 @@
+schema_version: "1.0"
+sop_package_id: c172sp.steam.cykf08_full_mission
+version: "1.0.0"
+compatible_aircraft: [xplane11.laminar.c172sp.steam]
+scenario: CYKF_RWY08_FULL_MISSION
+sources: [xu2024, laminar_manual, xplane_navdata, engineering_validation]
+steps:
+  - {step_id: sop.cykf08.preflight, phase: PREFLIGHT,
+     objective: verify_cold_dark_preflight_configuration,
+     verification: [ignition.key_position, avionics.master, fuel.total_lb, wing.flap_ratio,
+                    doors.cabin_open, controls.parking_brake_ratio],
+     failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.engine_start, phase: ENGINE_START,
+     objective: start_and_verify_engine, verification: [engine.running, engine.rpm, engine.oil_pressure_psi],
+     failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.before_takeoff, phase: BEFORE_TAKEOFF,
+     objective: verify_takeoff_configuration, verification: [engine.rpm, wing.flap_ratio, engine.mixture_ratio],
+     failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.takeoff_roll, phase: TAKEOFF_ROLL,
+     objective: full_power_centerline_acceleration, verification: [airspeed.indicated_kt, navigation.heading_deg],
+     failure_action: REJECT_TAKEOFF}
+  - {step_id: sop.cykf08.rotate, phase: ROTATE, objective: rotate_at_configured_speed,
+     verification: [airspeed.indicated_kt, attitude.pitch_deg], failure_action: REJECT_TAKEOFF}
+  - {step_id: sop.cykf08.initial_climb, phase: INITIAL_CLIMB,
+     objective: positive_climb_at_configured_speed, verification: [altitude.agl_ft, vertical_speed.fpm],
+     failure_action: NEUTRALIZE_AND_RELEASE}
+  - {step_id: sop.cykf08.climb, phase: CLIMB, objective: climb_heading074_to_4000_asl,
+     verification: [altitude.msl_ft, airspeed.indicated_kt, navigation.heading_deg],
+     failure_action: NEUTRALIZE_AND_RELEASE}
+  - {step_id: sop.cykf08.level_off, phase: LEVEL_OFF, objective: capture_4000_asl,
+     verification: [altitude.msl_ft, vertical_speed.fpm], failure_action: NEUTRALIZE_AND_RELEASE}
+  - {step_id: sop.cykf08.cruise, phase: CRUISE, objective: stable_cruise_for_60_seconds,
+     verification: [altitude.msl_ft, airspeed.indicated_kt], failure_action: NEUTRALIZE_AND_RELEASE}
+  - {step_id: sop.cykf08.return, phase: RETURN, objective: left_rectangular_return,
+     verification: [position.latitude_deg, position.longitude_deg, navigation.heading_deg],
+     failure_action: NEUTRALIZE_AND_RELEASE}
+  - {step_id: sop.cykf08.descent, phase: DESCENT, objective: managed_descent_to_final,
+     verification: [altitude.msl_ft, vertical_speed.fpm, airspeed.indicated_kt],
+     failure_action: GO_AROUND}
+  - {step_id: sop.cykf08.approach, phase: APPROACH, objective: stable_runway08_approach,
+     verification: [altitude.agl_ft, airspeed.indicated_kt, vertical_speed.fpm],
+     failure_action: GO_AROUND}
+  - {step_id: sop.cykf08.flare, phase: FLARE, objective: arrest_descent_for_touchdown,
+     verification: [altitude.agl_ft, attitude.pitch_deg], failure_action: GO_AROUND}
+  - {step_id: sop.cykf08.touchdown, phase: TOUCHDOWN, objective: confirm_touchdown,
+     verification: [airframe.on_ground, gear.left_compression_m, gear.right_compression_m],
+     failure_action: NEUTRALIZE_AND_RELEASE}
+  - {step_id: sop.cykf08.rollout, phase: ROLLOUT, objective: centerline_deceleration,
+     verification: [ground.speed_mps, navigation.heading_deg], failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.stop, phase: STOP, objective: stationary_parking_brake_set,
+     verification: [ground.speed_mps, controls.parking_brake_ratio], failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.after_landing, phase: AFTER_LANDING,
+     objective: retract_flaps_reset_trim_and_lights,
+     verification: [wing.flap_ratio, lighting.strobe, controls.elevator_trim_ratio],
+     failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.shutdown, phase: SHUTDOWN, objective: cold_dark_and_release,
+     verification: [engine.running, engine.rpm, controls.parking_brake_ratio],
+     failure_action: HOLD_BRAKES}
+  - {step_id: sop.cykf08.go_around, phase: GO_AROUND, objective: full_power_positive_climb,
+     verification: [altitude.agl_ft, airspeed.indicated_kt, vertical_speed.fpm],
+     failure_action: NEUTRALIZE_AND_RELEASE}

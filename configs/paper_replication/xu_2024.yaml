@@ -1,0 +1,13 @@
+profile_id: xu_2024_paper_replication
+status: research_replication_only
+not_a_safety_default: true
+production_execution_ms: 50
+throttle_mixture_microstep_hz: 20
+yoke_rudder_cognitive_control_cycle_ms: 150
+rotation_threshold_kt: 55
+climb_target_kt: 75
+target_pitch_deg: [7.5, 5.0, 10.0]
+control_coefficients: {pitch_k: 35.0, roll_k: 15.0, yaw_k: 15.0}
+scenario: {airport: CYKF, runway: "08", heading_deg: 74}
+source: "Xu et al. (2024) experiment; Airfoillabs C172SP"
+

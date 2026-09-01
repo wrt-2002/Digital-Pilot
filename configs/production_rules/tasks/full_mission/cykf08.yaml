@@ -1,0 +1,149 @@
+rules:
+  - &preflight_rule
+    rule_id: mission.cykf08.preflight
+    revision: "1.0.0"
+    status: active
+    scope: reusable
+    description: Verify the cold-dark preflight configuration before engine start.
+    conditions: {all: [{path: goal.phase, equals: PREFLIGHT}]}
+    actions: [{type: update_goal, field: phase, value: PREFLIGHT}]
+    required_buffers: [goal, visual, retrieval]
+    required_resources: [vision, production, declarative_memory, motor]
+    resource_locks: [production]
+    priority: 100
+    conflict_group: null
+    expected_duration: {distribution: fixed, value_ms: 50}
+    duration_distribution: {distribution: fixed, value_ms: 50}
+    competencies: [preflight_procedure, instrument_interpretation, procedural_sequence]
+    strategy_tags: [full_mission]
+    aircraft_constraints: [xplane11.laminar.c172sp.steam]
+    task_constraints: [full_mission]
+    source_reference: "Xu 2024 Appendix A; Laminar C172SP manual"
+    evidence_level: aircraft_manual_engineering_extension
+    test_cases: [{phase: PREFLIGHT, attend: [fuel.total_lb, controls.parking_brake_ratio, doors.cabin_open], retrieve: sop.cykf08.preflight, goal: preflight_verified}]
+    layer: task
+  - &mission_rule
+    rule_id: mission.cykf08.engine_start
+    revision: "1.0.0"
+    status: active
+    scope: reusable
+    description: Verify the engine-start evidence before releasing the runway-start hold.
+    conditions: {all: [{path: goal.phase, equals: ENGINE_START}]}
+    actions: [{type: update_goal, field: phase, value: ENGINE_START}]
+    required_buffers: [goal, visual, retrieval]
+    required_resources: [vision, production, declarative_memory, motor]
+    resource_locks: [production]
+    priority: 100
+    conflict_group: null
+    expected_duration: {distribution: fixed, value_ms: 50}
+    duration_distribution: {distribution: fixed, value_ms: 50}
+    competencies: [engine_start_procedure, instrument_interpretation, procedural_sequence]
+    strategy_tags: [full_mission]
+    aircraft_constraints: [xplane11.laminar.c172sp.steam]
+    task_constraints: [full_mission]
+    source_reference: "Laminar C172SP manual; engineering full-mission binding"
+    evidence_level: aircraft_manual_engineering_extension
+    test_cases: [{phase: ENGINE_START, attend: [engine.rpm, engine.oil_pressure_psi], retrieve: sop.cykf08.engine_start, goal: verified_engine_start}]
+    layer: task
+  - <<: *mission_rule
+    rule_id: mission.cykf08.before_takeoff
+    description: Verify take-off configuration while the parking brake remains set.
+    conditions: {all: [{path: goal.phase, equals: BEFORE_TAKEOFF}]}
+    actions: [{type: update_goal, field: phase, value: BEFORE_TAKEOFF}]
+    test_cases: [{phase: BEFORE_TAKEOFF, attend: [engine.rpm, navigation.heading_deg, controls.parking_brake_ratio], retrieve: sop.cykf08.before_takeoff, goal: takeoff_configuration_verified}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.takeoff_roll
+    description: Monitor airspeed, heading and engine during runway acceleration.
+    conditions: {all: [{path: goal.phase, equals: TAKEOFF_ROLL}]}
+    actions: [{type: update_goal, field: phase, value: TAKEOFF_ROLL}]
+    test_cases: [{phase: TAKEOFF_ROLL, attend: [airspeed.indicated_kt, navigation.heading_deg, engine.rpm], retrieve: sop.cykf08.takeoff_roll, goal: accelerate_on_centerline}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.rotate
+    description: Rotate only after the configured rotation-speed evidence is available.
+    conditions: {all: [{path: goal.phase, equals: ROTATE}]}
+    actions: [{type: update_goal, field: phase, value: ROTATE}]
+    test_cases: [{phase: ROTATE, attend: [airspeed.indicated_kt, attitude.pitch_deg], retrieve: sop.cykf08.rotate, goal: establish_positive_climb}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.initial_climb
+    description: Establish initial climb while scanning AGL, airspeed and pitch.
+    conditions: {all: [{path: goal.phase, equals: INITIAL_CLIMB}]}
+    actions: [{type: update_goal, field: phase, value: INITIAL_CLIMB}]
+    test_cases: [{phase: INITIAL_CLIMB, attend: [altitude.agl_ft, airspeed.indicated_kt, attitude.pitch_deg], retrieve: sop.cykf08.initial_climb, goal: maintain_initial_climb}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.climb
+    description: Maintain the configured climb target to 4000 feet ASL.
+    conditions: {all: [{path: goal.phase, equals: CLIMB}]}
+    actions: [{type: update_goal, field: phase, value: CLIMB}]
+    test_cases: [{phase: CLIMB, attend: [altitude.msl_ft, airspeed.indicated_kt, navigation.heading_deg], retrieve: sop.cykf08.climb, goal: reach_4000_ft_asl}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.level_off
+    description: Capture 4000 feet ASL and reduce vertical speed.
+    conditions: {all: [{path: goal.phase, equals: LEVEL_OFF}]}
+    actions: [{type: update_goal, field: phase, value: LEVEL_OFF}]
+    test_cases: [{phase: LEVEL_OFF, attend: [altitude.msl_ft, vertical_speed.fpm], retrieve: sop.cykf08.level_off, goal: capture_cruise_altitude}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.cruise
+    description: Maintain stable cruise for the configured evidence interval.
+    conditions: {all: [{path: goal.phase, equals: CRUISE}]}
+    actions: [{type: update_goal, field: phase, value: CRUISE}]
+    test_cases: [{phase: CRUISE, attend: [altitude.msl_ft, airspeed.indicated_kt, navigation.heading_deg], retrieve: sop.cykf08.cruise, goal: stable_cruise}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.return
+    description: Track the versioned left rectangular return route.
+    conditions: {all: [{path: goal.phase, equals: RETURN}]}
+    actions: [{type: update_goal, field: phase, value: RETURN}]
+    test_cases: [{phase: RETURN, attend: [position.latitude_deg, position.longitude_deg, navigation.heading_deg], retrieve: sop.cykf08.return, goal: follow_rectangular_return}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.descent
+    description: Manage altitude, vertical speed and airspeed toward final.
+    conditions: {all: [{path: goal.phase, equals: DESCENT}]}
+    actions: [{type: update_goal, field: phase, value: DESCENT}]
+    test_cases: [{phase: DESCENT, attend: [altitude.msl_ft, vertical_speed.fpm, airspeed.indicated_kt], retrieve: sop.cykf08.descent, goal: meet_approach_checkpoint}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.approach
+    description: Select landing or go-around from stable-approach evidence.
+    conditions: {all: [{path: goal.phase, equals: APPROACH}]}
+    actions: [{type: update_goal, field: phase, value: APPROACH}]
+    test_cases: [{phase: APPROACH, attend: [altitude.agl_ft, airspeed.indicated_kt, vertical_speed.fpm], retrieve: sop.cykf08.approach, goal: stable_runway08_approach}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.flare
+    description: Control pitch and sink rate in the flare region.
+    conditions: {all: [{path: goal.phase, equals: FLARE}]}
+    actions: [{type: update_goal, field: phase, value: FLARE}]
+    test_cases: [{phase: FLARE, attend: [altitude.agl_ft, attitude.pitch_deg, vertical_speed.fpm], retrieve: sop.cykf08.flare, goal: controlled_touchdown}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.touchdown
+    description: Confirm weight on wheels before transitioning to rollout.
+    conditions: {all: [{path: goal.phase, equals: TOUCHDOWN}]}
+    actions: [{type: update_goal, field: phase, value: TOUCHDOWN}]
+    test_cases: [{phase: TOUCHDOWN, attend: [airframe.on_ground, ground.speed_mps, navigation.heading_deg], retrieve: sop.cykf08.touchdown, goal: confirm_weight_on_wheels}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.rollout
+    description: Maintain runway direction while decelerating.
+    conditions: {all: [{path: goal.phase, equals: ROLLOUT}]}
+    actions: [{type: update_goal, field: phase, value: ROLLOUT}]
+    test_cases: [{phase: ROLLOUT, attend: [ground.speed_mps, navigation.heading_deg], retrieve: sop.cykf08.rollout, goal: decelerate_on_centerline}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.stop
+    description: Verify zero motion and set the parking brake.
+    conditions: {all: [{path: goal.phase, equals: STOP}]}
+    actions: [{type: update_goal, field: phase, value: STOP}]
+    test_cases: [{phase: STOP, attend: [ground.speed_mps, controls.parking_brake_ratio], retrieve: sop.cykf08.stop, goal: secure_aircraft}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.after_landing
+    description: Retract flaps, reset trim and configure lights after stopping.
+    conditions: {all: [{path: goal.phase, equals: AFTER_LANDING}]}
+    actions: [{type: update_goal, field: phase, value: AFTER_LANDING}]
+    test_cases: [{phase: AFTER_LANDING, attend: [wing.flap_ratio, lighting.strobe, controls.elevator_trim_ratio], retrieve: sop.cykf08.after_landing, goal: after_landing_complete}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.shutdown
+    description: Shut down the engine and retain the safe stopped state.
+    conditions: {all: [{path: goal.phase, equals: SHUTDOWN}]}
+    actions: [{type: update_goal, field: phase, value: SHUTDOWN}]
+    test_cases: [{phase: SHUTDOWN, attend: [engine.running, engine.rpm], retrieve: sop.cykf08.shutdown, goal: cold_dark_and_release}]
+  - <<: *mission_rule
+    rule_id: mission.cykf08.go_around
+    description: Establish full-power positive climb after an unstable approach.
+    conditions: {all: [{path: goal.phase, equals: GO_AROUND}]}
+    actions: [{type: update_goal, field: phase, value: GO_AROUND}]
+    test_cases: [{phase: GO_AROUND, attend: [altitude.agl_ft, airspeed.indicated_kt, vertical_speed.fpm], retrieve: sop.cykf08.go_around, goal: positive_climb_then_return}]
