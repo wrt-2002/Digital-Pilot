@@ -215,7 +215,10 @@ def test_hess_mission_holds_intent_and_tolerates_simulator_jitter() -> None:
         source_rule_id="mission.cykf08.climb",
     )
     first_snapshot = _snapshot().model_copy(update={"simulator_time_s": 1.0})
-    second_snapshot = _snapshot(sequence=2).model_copy(update={"simulator_time_s": 1.11})
+    second_snapshot = _snapshot(
+        sequence=2,
+        **{"airspeed.indicated_kt": 10.0},
+    ).model_copy(update={"simulator_time_s": 1.11})
 
     first = controller.compute(guidance, first_snapshot, 0.1)
     second = controller.compute(guidance, second_snapshot, 0.11)
@@ -1585,6 +1588,24 @@ def test_live_preflight_rejects_offline_only_hess_controller(tmp_path: Path) -> 
 
     with pytest.raises(PermissionError, match="not approved for controlled flight writes"):
         executor._preflight_gate(
+            _authorization(),
+            _scene(),
+            fingerprint_matches=True,
+            prerequisite_g12_passed=False,
+            prerequisite_g13_passed=False,
+            telemetry_healthy=True,
+            conflict_detected=False,
+        )
+
+    class ControllerSubclass(ClosedLoopMissionController):
+        pass
+
+    subclass_executor, _, _ = _executor_for_unit(
+        tmp_path,
+        controller=ControllerSubclass(_config()),
+    )
+    with pytest.raises(PermissionError, match="not approved for controlled flight writes"):
+        subclass_executor._preflight_gate(
             _authorization(),
             _scene(),
             fingerprint_matches=True,

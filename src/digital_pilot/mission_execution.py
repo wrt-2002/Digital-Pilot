@@ -393,7 +393,7 @@ class FullMissionExecutor:
         landing_debug: bool = False,
     ) -> None:
         reasons = []
-        if not isinstance(self.controller, ClosedLoopMissionController):
+        if type(self.controller) is not ClosedLoopMissionController:
             reasons.append(
                 "injected mission controller is not approved for controlled flight writes"
             )

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from digital_pilot.control.hess import HessCalibrationError
 from digital_pilot.runtime import DigitalPilotRuntime
+from digital_pilot.types import AircraftStateSnapshot
 
 
 def _events(summary_path: Path) -> list[dict[str, object]]:
@@ -115,3 +117,67 @@ async def test_runtime_rejects_unresolved_controller_version(tmp_path: Path) -> 
 
     with pytest.raises(ValueError, match="version"):
         await runtime.run()
+
+
+@pytest.mark.asyncio
+async def test_xpc_shadow_processes_snapshots_online_with_one_held_intent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = DigitalPilotRuntime(
+        Path.cwd(),
+        tmp_path,
+        "xpc",
+        duration_s=0.3,
+        sample_hz=10.0,
+        control_model_id="hess",
+        hess_pitch_gain_ratio_per_n=0.1,
+        hess_pitch_sign=1.0,
+    )
+    sequence = 0
+
+    async def fresh_snapshot(_: object) -> AircraftStateSnapshot:
+        nonlocal sequence
+        sequence += 1
+        return AircraftStateSnapshot(
+            timestamp=datetime.now(UTC),
+            sequence=sequence,
+            request_sequence=sequence,
+            simulator_time_s=1.0 + sequence * 0.1,
+            aircraft_id="xplane11.laminar.c172sp.steam",
+            aircraft_identity_token="c172-test",
+            signals={
+                "attitude.pitch_deg": 0.0,
+                "attitude.roll_deg": 0.0,
+                "navigation.heading_deg": 74.0,
+                "airspeed.indicated_kt": 0.0,
+                "altitude.msl_ft": 1055.0,
+                "vertical_speed.fpm": 0.0,
+                "electrical.master": False,
+                "avionics.master": False,
+                "ignition.key_position": 0.0,
+                "engine.throttle_ratio": 0.0,
+                "engine.mixture_ratio": 0.0,
+                "wing.flap_ratio": 0.0,
+                "fuel.total_lb": 180.0,
+                "simulator.time_s": 1.0 + sequence * 0.1,
+                "lighting.beacon": False,
+                "engine.fuel_pump": False,
+                "engine.oil_pressure_psi": 55.0,
+                "automation.autopilot_engaged": False,
+                "pilot_input.pitch": 0.0,
+                "pilot_input.roll": 0.0,
+                "pilot_input.yaw": 0.0,
+            },
+            source="xpc",
+        )
+
+    monkeypatch.setattr(runtime, "_snapshot", fresh_snapshot)
+    _, _, summary_path = await runtime.run()
+    events = _events(summary_path)
+    controls = [event for event in events if event["event_type"] == "control.hess"]
+    guidance = [event for event in events if event["event_type"] == "guidance.command"]
+
+    assert len(controls) == 3
+    assert len(guidance) == 1
+    assert len({event["payload"]["source_command_id"] for event in controls}) == 1

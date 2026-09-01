@@ -229,16 +229,22 @@ class DigitalPilotRuntime:
         monitor = AircraftStateContinuityMonitor()
         conflict_detector = ControlConflictDetector()
         authority = ControlAuthorityManager()
-        snapshots = await self._snapshot_series(adapter, monitor)
-        for snapshot in snapshots:
+        snapshot = await self._snapshot(adapter)
+        monitor.observe(snapshot)
+
+        def record_snapshot(observed_snapshot: AircraftStateSnapshot) -> None:
             conflict = conflict_detector.observe(
-                bool(snapshot.signals.get("automation.autopilot_engaged", False)),
-                (
-                    self._scalar_signal(snapshot, "pilot_input.pitch"),
-                    self._scalar_signal(snapshot, "pilot_input.roll"),
-                    self._scalar_signal(snapshot, "pilot_input.yaw"),
+                bool(
+                    observed_snapshot.signals.get(
+                        "automation.autopilot_engaged", False
+                    )
                 ),
-                snapshot.timestamp,
+                (
+                    self._scalar_signal(observed_snapshot, "pilot_input.pitch"),
+                    self._scalar_signal(observed_snapshot, "pilot_input.roll"),
+                    self._scalar_signal(observed_snapshot, "pilot_input.yaw"),
+                ),
+                observed_snapshot.timestamp,
             )
             if conflict:
                 authority.revoke("autopilot/manual-input conflict")
@@ -248,17 +254,18 @@ class DigitalPilotRuntime:
                     event_type="simulator.read_snapshot",
                     module="simulator",
                     payload={
-                        "sequence": snapshot.sequence,
-                        "request_sequence": snapshot.request_sequence,
-                        "simulator_time_s": snapshot.simulator_time_s,
-                        "source": snapshot.source,
-                        "signals": snapshot.signals,
+                        "sequence": observed_snapshot.sequence,
+                        "request_sequence": observed_snapshot.request_sequence,
+                        "simulator_time_s": observed_snapshot.simulator_time_s,
+                        "source": observed_snapshot.source,
+                        "signals": observed_snapshot.signals,
                         "control_conflict": conflict,
                         "write_capability": False,
                     },
                 )
             )
-        snapshot = snapshots[-1]
+
+        record_snapshot(snapshot)
         perception = PerceptualSubnetwork(
             VisionModule(),
             AudioModule(),
@@ -351,7 +358,19 @@ class DigitalPilotRuntime:
         last_cognitive_update_s: float | None = None
         cognitive_update_period_s = max(0.5, 1.0 / self.sample_hz)
         control_output: ControlOutput | None = None
-        for control_snapshot in snapshots:
+        online_control = self.state_source == "xpc" and self.duration_s > 0.0
+        control_sample_count = (
+            max(1, round(self.duration_s * self.sample_hz)) if online_control else 1
+        )
+        for sample_index in range(control_sample_count):
+            if online_control:
+                if sample_index:
+                    await asyncio.sleep(1.0 / self.sample_hz)
+                control_snapshot = await self._snapshot(adapter)
+                monitor.observe(control_snapshot)
+                record_snapshot(control_snapshot)
+            else:
+                control_snapshot = snapshot
             current_time_s = (
                 control_snapshot.simulator_time_s
                 if control_snapshot.simulator_time_s is not None
@@ -383,8 +402,8 @@ class DigitalPilotRuntime:
                 1.0 / self.sample_hz,
             )
             self._emit_control_telemetry(telemetry, manifest.run_id, control_output)
+            snapshot = control_snapshot
         assert control_output is not None
-        snapshot = snapshots[-1]
         for semantic_control, value, verification in (
             ("flight.pitch", control_output.pitch, "attitude.pitch_deg"),
             ("flight.roll", control_output.roll, "attitude.roll_deg"),
@@ -573,28 +592,6 @@ class DigitalPilotRuntime:
     def emergency_stop(self, reason: str) -> None:
         if self.motor is not None:
             self.motor.emergency_stop(reason)
-
-    async def _snapshot_series(
-        self,
-        adapter: AircraftAdapter,
-        monitor: AircraftStateContinuityMonitor | None = None,
-    ) -> tuple[AircraftStateSnapshot, ...]:
-        if self.state_source != "xpc" or self.duration_s <= 0.0:
-            snapshot = await self._snapshot(adapter)
-            if monitor is not None:
-                monitor.observe(snapshot)
-            return (snapshot,)
-        interval_s = 1.0 / self.sample_hz
-        count = max(1, round(self.duration_s * self.sample_hz))
-        snapshots: list[AircraftStateSnapshot] = []
-        for index in range(count):
-            snapshot = await self._snapshot(adapter)
-            if monitor is not None:
-                monitor.observe(snapshot)
-            snapshots.append(snapshot)
-            if index + 1 < count:
-                await asyncio.sleep(interval_s)
-        return tuple(snapshots)
 
     async def _snapshot(self, adapter: AircraftAdapter) -> AircraftStateSnapshot:
         if self.state_source == "xpc":

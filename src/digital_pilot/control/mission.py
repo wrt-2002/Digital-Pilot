@@ -70,7 +70,6 @@ class HessMissionController:
         self.hess = HessControlModel(parameters, mapping, self._delegate)
         self.target_hold = CognitiveTargetHold()
         self._last_guidance: MissionGuidance | None = None
-        self._last_pitch_reference_deg: float | None = None
         self._last_cognitive_update_s: float | None = None
 
     def reset(self) -> None:
@@ -79,7 +78,6 @@ class HessMissionController:
         self.hess.reset()
         self.target_hold.reset()
         self._last_guidance = None
-        self._last_pitch_reference_deg = None
         self._last_cognitive_update_s = None
 
     def compute(
@@ -94,11 +92,7 @@ class HessMissionController:
             if snapshot.simulator_time_s is not None
             else snapshot.timestamp.timestamp()
         )
-        semantic_changed = (
-            guidance != self._last_guidance
-            or self._last_pitch_reference_deg is None
-            or not math.isclose(pitch_reference, self._last_pitch_reference_deg)
-        )
+        semantic_changed = guidance != self._last_guidance
         update_due = (
             self._last_cognitive_update_s is None
             or current_time_s - self._last_cognitive_update_s
@@ -109,17 +103,22 @@ class HessMissionController:
             command = guidance.to_flight_guidance(
                 snapshot,
                 valid_for_s=self.guidance_valid_for_s,
-                pitch_reference_deg=pitch_reference,
             )
-        held_command = self.target_hold.step(
+        held_intent = self.target_hold.step(
             snapshot,
             command,
             current_phase=guidance.phase.value,
         )
         if command is not None:
             self._last_guidance = guidance
-            self._last_pitch_reference_deg = pitch_reference
             self._last_cognitive_update_s = current_time_s
+        held_command = held_intent.model_copy(
+            update={
+                "target": held_intent.target.model_copy(
+                    update={"pitch_deg": pitch_reference}
+                )
+            }
+        )
         legacy_output = self.legacy.compute(guidance, snapshot, dt_s)
         self._delegate.current = legacy_output
         return self.hess.compute_with_legacy_output(
