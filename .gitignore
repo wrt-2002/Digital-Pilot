@@ -21,3 +21,4 @@ tmp/
 _qa*/
 test-results/runs/
 selected-test-reports/
+.worktrees/
