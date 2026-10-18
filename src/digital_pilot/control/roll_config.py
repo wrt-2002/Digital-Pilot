@@ -112,6 +112,8 @@ class RollCalibration(RollContract):
     aircraft_package_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     controller_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_path: str = Field(min_length=1)
+    evidence_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    aircraft_file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     minimum_tas_kt: float = Field(gt=0)
     maximum_tas_kt: float = Field(gt=0)
     simulator_only: Literal[True] = True

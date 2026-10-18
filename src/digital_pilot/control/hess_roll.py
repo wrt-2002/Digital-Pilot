@@ -22,7 +22,9 @@ class RollOutputComposer:
         self.previous_rate = 0.0
         self.authority = 0.0
 
-    def step(self, hess: float, legacy: float, dt_s: float) -> tuple[float, dict[str, Any]]:
+    def step(
+        self, hess: float, legacy: float, dt_s: float, *, active: bool = True,
+    ) -> tuple[float, dict[str, Any]]:
         cfg = self.config
         if not all(math.isfinite(x) for x in (hess, legacy, dt_s)) or dt_s <= 0:
             raise ValueError("Roll composition requires finite inputs and positive timestep")
@@ -32,7 +34,9 @@ class RollOutputComposer:
         if self.previous is None:
             self.previous = clip(legacy, cfg.output_limit)
         target_authority = cfg.blend_fraction if cfg.composition == "blend" else 1.0
-        self.authority = min(target_authority, self.authority + dt_s / cfg.authority_ramp_s)
+        self.authority = (
+            min(target_authority, self.authority + dt_s / cfg.authority_ramp_s) if active else 0.0
+        )
         requested = (1 - self.authority) * legacy + self.authority * hess
         bounded = clip(requested, cfg.output_limit)
         desired_rate = (bounded - self.previous) / dt_s

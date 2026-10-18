@@ -15,6 +15,7 @@ from digital_pilot.control.hess_config import (
     HessPitchMapping,
 )
 from digital_pilot.control.mission import HessMissionController
+from digital_pilot.control.roll_config import HessRollManifest, RollCalibration
 from digital_pilot.flight_control import ControlledFlightXpcGateway, FlightControlAuthorityManager
 from digital_pilot.full_mission import (
     FullMissionConfig,
@@ -28,7 +29,9 @@ from digital_pilot.provenance import (
     FlightSceneBaseline,
     FlightWriteAuthorization,
     capture_session_fingerprint,
+    sha256_file,
 )
+from digital_pilot.settings import get_settings
 from digital_pilot.simulator.adapter import AircraftAdapter, AircraftPackage
 from digital_pilot.simulator.xpc import ReadOnlyXpcGateway
 from digital_pilot.types import AircraftStateSnapshot
@@ -91,6 +94,9 @@ def run_dry_gate(run_id: str, config: FullMissionConfig) -> int:
                 "tests/test_full_mission.py",
                 "tests/test_flight_control.py",
                 "tests/test_aircraft_adapter.py",
+                "tests/test_roll_mission.py",
+                "tests/test_hess_roll.py",
+                "tests/test_lateral_guidance.py",
                 "-q",
             ]
         ),
@@ -328,9 +334,13 @@ def _scene(
 
 
 def _build_controller(
-    args: argparse.Namespace, config: FullMissionConfig
+    args: argparse.Namespace, config: FullMissionConfig,
+    *, package: AircraftPackage | None = None,
 ) -> HessMissionController | None:
+    roll_path = getattr(args, "hess_roll_manifest", None)
     if args.control_model == "legacy":
+        if roll_path is not None:
+            raise ValueError("--hess-roll-manifest requires --control-model hess")
         return None
     if not args.approve_hess_live_test:
         raise PermissionError("Live Hess control requires --approve-hess-live-test")
@@ -375,6 +385,19 @@ def _build_controller(
             **mission_control_updates,
         }
     )
+    roll_manifest = HessRollManifest.load(roll_path) if roll_path is not None else None
+    calibration_path = getattr(args, "roll_calibration", None)
+    roll_calibration = None
+    if calibration_path is not None:
+        if roll_manifest is None:
+            raise ValueError("Roll calibration requires a roll manifest")
+        calibration_data = json.loads(calibration_path.read_text(encoding="utf-8"))
+        evidence = Path(calibration_data["evidence_path"])
+        if not evidence.is_absolute():
+            calibration_data["evidence_path"] = str((calibration_path.parent / evidence).resolve())
+        roll_calibration = RollCalibration.model_validate(calibration_data)
+    if roll_manifest is not None and package is None:
+        package = _aircraft_package(args)
     return HessMissionController(
         config,
         parameters,
@@ -383,7 +406,20 @@ def _build_controller(
         live_write_approved=True,
         calibration_id=args.hess_calibration_id,
         mission_control=mission_control,
+        roll_manifest=roll_manifest,
+        roll_calibration=roll_calibration,
+        roll_live_write_approved=getattr(args, "approve_hess_roll_live_test", False),
+        aircraft_package_hash=package.content_hash if package is not None else None,
+        aircraft_file_hash=sha256_file(get_settings().c172sp_acf_path),
     )
+
+
+def _aircraft_package(args: argparse.Namespace) -> AircraftPackage:
+    root = ROOT / "configs/aircraft/xplane11.laminar.c172sp.steam"
+    package = AircraftPackage.load(root)
+    if getattr(args, "hess_roll_manifest", None) is not None:
+        package = package.with_state_extension(root / "lateral_state.yaml")
+    return package
 
 
 async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> int:
@@ -413,7 +449,7 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
         prerequisite_reports.extend((landing, go_around))
         g13_passed = True
         config = config.model_copy(update={"validation_status": "live_validated"})
-    package = AircraftPackage.load(ROOT / "configs/aircraft/xplane11.laminar.c172sp.steam")
+    package = _aircraft_package(args)
     reader = ReadOnlyXpcGateway()
     adapter = AircraftAdapter(package, reader)
     initial = await adapter.read_snapshot()
@@ -442,7 +478,20 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
         ),
         random_seed=args.seed,
     )
-    controller = _build_controller(args, config)
+    controller = _build_controller(args, config, package=package)
+    if controller is not None and not controller.live_write_ready:
+        raise PermissionError("Hess controller lacks matching live calibration or approval")
+    if controller is not None and controller.roll_channel is not None:
+        _write_json(run / "evidence/roll_configuration.json", {
+            "manifest": controller.roll_channel.manifest.model_dump(mode="json"),
+            "configuration_hash": controller.roll_channel.configuration_hash,
+            "aircraft_package_hash": package.content_hash,
+            "aircraft_file_sha256": controller.roll_channel.aircraft_file_hash,
+            "calibration": (
+                controller.roll_channel.calibration.model_dump(mode="json")
+                if controller.roll_channel.calibration else None
+            ),
+        })
     expected_arm = f"ARM {args.run_id}"
     entered = input(
         f"Read-only preflight PASS. Type exactly '{expected_arm}' to create flight authority: "
@@ -602,6 +651,9 @@ def parser() -> argparse.ArgumentParser:
     value.add_argument("--hess-final-pitch-acceleration-limit-per-s2", type=float)
     value.add_argument("--hess-force-limit-warning-s", type=float)
     value.add_argument("--hess-calibration-id")
+    value.add_argument("--hess-roll-manifest", type=Path)
+    value.add_argument("--roll-calibration", type=Path)
+    value.add_argument("--approve-hess-roll-live-test", action="store_true")
     value.add_argument(
         "--approve-hess-live-test",
         action="store_true",

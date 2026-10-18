@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 
 from digital_pilot.control.guidance import CognitiveTargetHold
@@ -10,6 +12,8 @@ from digital_pilot.control.hess_config import (
     HessPitchMapping,
 )
 from digital_pilot.control.models import BaseControlModel
+from digital_pilot.control.roll_config import HessRollManifest, RollCalibration
+from digital_pilot.control.roll_mission import MissionRollChannel
 from digital_pilot.full_mission import (
     ClosedLoopMissionController,
     CognitiveMissionCoordinator,
@@ -66,6 +70,11 @@ class HessMissionController:
         legacy_pitch_feedforward: bool = False,
         hess_residual_limit: float = 0.05,
         mission_control: HessMissionControlConfig | None = None,
+        roll_manifest: HessRollManifest | None = None,
+        roll_calibration: RollCalibration | None = None,
+        roll_live_write_approved: bool = False,
+        aircraft_package_hash: str | None = None,
+        aircraft_file_hash: str | None = None,
     ) -> None:
         if not math.isfinite(control_period_s) or control_period_s <= 0.0:
             raise ValueError("Hess mission control period must be finite and positive")
@@ -123,8 +132,27 @@ class HessMissionController:
         self._previous_final_pitch_rate = 0.0
         self._continuous_force_limit_s = 0.0
         self._maximum_continuous_force_limit_s = 0.0
+        self.roll_channel: MissionRollChannel | None = None
+        if roll_manifest is not None:
+            context_hash = hashlib.sha256(json.dumps({
+                "mission": config.model_dump(mode="json"),
+                "pitch_parameters": parameters.model_dump(mode="json"),
+                "pitch_mapping": mapping.model_dump(mode="json"),
+                "pitch_composition": mission_control.model_dump(mode="json"),
+                "control_period_s": control_period_s,
+                "cognitive_update_period_s": cognitive_update_period_s,
+                "guidance_valid_for_s": guidance_valid_for_s,
+                "pitch_reference_filter_tau_s": pitch_reference_filter_tau_s,
+            }, sort_keys=True).encode()).hexdigest()
+            self.roll_channel = MissionRollChannel(
+                roll_manifest, context_hash=context_hash, calibration=roll_calibration,
+                live_approved=roll_live_write_approved, aircraft_id=config.aircraft_id,
+                aircraft_package_hash=aircraft_package_hash, aircraft_file_hash=aircraft_file_hash,
+            )
 
     def reset(self) -> None:
+        if self.roll_channel is not None:
+            self.roll_channel.reset()
         self.legacy.reset()
         self._delegate.reset()
         self.hess.reset()
@@ -147,6 +175,7 @@ class HessMissionController:
             self.live_write_approved
             and self.calibration_id
             and self.hess.mapping.calibrated
+            and (self.roll_channel is None or self.roll_channel.live_ready)
         )
 
     def compute(
@@ -202,11 +231,16 @@ class HessMissionController:
                 )
             }
         )
+        roll_reference = (
+            self.roll_channel.prepare(guidance, snapshot, dt_s)
+            if self.roll_channel is not None else None
+        )
         legacy_output = self.legacy.compute(
             guidance,
             snapshot,
             dt_s,
             pitch_reference_deg=pitch_reference,
+            roll_reference_deg=roll_reference,
         )
         self._delegate.current = legacy_output
         output = self.hess.compute_with_legacy_output(
@@ -323,7 +357,7 @@ class HessMissionController:
             )
         self._previous_final_pitch = float(final_pitch)
         self._previous_final_pitch_rate = float(final_pitch_rate_per_s)
-        return output.model_copy(
+        composed_output = output.model_copy(
             update={
                 "pitch": final_pitch,
                 "metadata": {
@@ -377,6 +411,11 @@ class HessMissionController:
                     ),
                 }
             }
+        )
+
+        return (
+            self.roll_channel.finish(composed_output, dt_s)
+            if self.roll_channel is not None else composed_output
         )
 
     def _ramp_authority(self, target: float, dt_s: float) -> float:
