@@ -137,6 +137,11 @@ def analyze_navigation(
             continuous <= limits["maximum_continuous_force_limit_s"] + 1e-9
         ),
     )
+    if nav["kind"] == "path_follow":
+        last = rows[-1]["navigation"]
+        checks["route_end_reached"] = (
+            last["segment_index"] == 2 and last["along_track_m"] >= last["leg_length_m"]
+        )
     result.update(
         criteria=limits,
         segments=segments,
