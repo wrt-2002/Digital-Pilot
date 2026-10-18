@@ -1,3 +1,3 @@
 # Calibration evidence is byte-hashed; keep its encoding/newlines stable on Windows.
-configs/calibrations/hess_roll/**/*.json text eol=lf
+configs/calibrations/hess_roll/**/*.json -text
 docs/validation/hess_roll_20261018/*.gz -text
