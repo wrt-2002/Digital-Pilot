@@ -29,6 +29,7 @@ from digital_pilot.provenance import (
     capture_session_fingerprint,
     sha256_file,
 )
+from digital_pilot.roll_flight_analysis import ROLL_ACCEPTANCE
 from digital_pilot.settings import get_settings
 from digital_pilot.simulator.adapter import AircraftAdapter, AircraftPackage
 from digital_pilot.simulator.xpc import ReadOnlyXpcGateway
@@ -330,6 +331,7 @@ class RollFlightExperiment:
                     else None,
                     "aircraft_package_hash": self.package.content_hash,
                     "aircraft_file_sha256": sha256_file(get_settings().c172sp_acf_path),
+                    "acceptance_criteria": ROLL_ACCEPTANCE,
                 },
                 indent=2,
             ),
