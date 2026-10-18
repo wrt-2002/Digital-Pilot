@@ -1,7 +1,11 @@
+from pathlib import Path
+
 import pytest
+from test_full_mission import _hess_mission_controller
 from test_roll_mission import airborne, channel, guidance
 
-from digital_pilot.control.roll_config import GeoPoint, LateralIntent
+from digital_pilot.control.roll_config import GeoPoint, HessRollManifest, LateralIntent
+from digital_pilot.control.roll_mission import MissionRollChannel
 from digital_pilot.navigation_flight import (
     NavigationScenario,
     NavigationScenarioConfig,
@@ -85,3 +89,34 @@ def test_navigation_requires_complete_scenario_and_wraps_longitude():
         )
     point = offset_point(GeoPoint(latitude_deg=0, longitude_deg=179.999), 0, 1000)
     assert -180 <= point.longitude_deg < -179
+
+
+def test_navigation_manifests_keep_verified_inner_loop_and_pitch_outputs():
+    root = Path("configs/control_models/hess_roll")
+    bank = HessRollManifest.load(root / "c172-bank-identified.yaml")
+    for name in ("heading", "path"):
+        nav = HessRollManifest.load(root / f"c172-{name}-trial.yaml")
+        for key in ("parameters", "mapping", "execution"):
+            assert getattr(nav, key) == getattr(bank, key)
+        old_guidance = bank.guidance.model_dump()
+        new_guidance = nav.guidance.model_dump()
+        old_guidance.pop("mode")
+        new_guidance.pop("mode")
+        assert new_guidance == old_guidance
+    baseline, extended = _hess_mission_controller(), _hess_mission_controller()
+    extended.roll_channel = MissionRollChannel(
+        HessRollManifest.load(root / "c172-heading-trial.yaml"),
+        context_hash="test",
+        aircraft_id=airborne(1).aircraft_id,
+    )
+    for i in range(1, 41):
+        snapshot = airborne(i)
+        old = baseline.compute(guidance(), snapshot, 0.1)
+        new = extended.compute(
+            guidance(),
+            snapshot,
+            0.1,
+            lateral_intent=LateralIntent(mode="heading_hold", heading_magnetic_deg=105),
+        )
+        assert (old.pitch, old.yaw, old.throttle) == (new.pitch, new.yaw, new.throttle)
+        assert old.metadata["hess_state"] == new.metadata["hess_state"]
