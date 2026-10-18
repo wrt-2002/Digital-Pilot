@@ -9,6 +9,7 @@ from statistics import fmean
 from typing import Any
 
 from digital_pilot.full_mission import FullMissionConfig, MissionPhaseState
+from digital_pilot.roll_metrics import analyze_roll_records
 
 TRACKING_FIELDS = (
     "pitch_error_deg",
@@ -18,6 +19,13 @@ TRACKING_FIELDS = (
     "altitude_error_ft",
 )
 CONTROL_AXES = ("pitch", "roll", "yaw", "throttle")
+ROLL_DIAGNOSTIC_FIELDS = (
+    "active", "composition", "reference_deg", "actual_deg", "error_deg",
+    "roll_rate_deg_s", "sideslip_deg", "raw_force_n", "limited_force_n",
+    "mapped_command", "requested_command", "final_command", "authority",
+    "command_rate_per_s", "command_acceleration_per_s2", "force_limit_hit",
+    "continuous_force_limit_s", "configuration_hash", "calibration_id",
+)
 HESS_DIAGNOSTIC_FIELDS = (
     "hess_raw_pilot_output_n",
     "hess_limited_pilot_output_n",
@@ -544,6 +552,7 @@ def analyze_mission_audit(
             "failed": len(failed_checks),
             "not_evaluated": len(checks) - len(evaluated_checks),
         },
+        "hess_roll": analyze_roll_records(records),
         "hess": {
             "samples": len(hess_records),
             "calibration_ids": sorted(calibration_ids),
@@ -664,6 +673,16 @@ def render_mission_metrics_markdown(report: dict[str, Any]) -> str:
             f"{_format_number(tracking['airspeed_error_kt']['rmse'])} | "
             f"{_format_number(tracking['altitude_error_ft']['rmse'])} |"
         )
+    lateral = report.get("hess_roll", {})
+    lines.extend(["", "## Hess 滚转通道", "",
+                  f"诊断状态：`{lateral.get('status', 'NOT_EVALUATED')}`。"
+                  "影子模式单独统计，不作为滚转闭环验证结果。"])
+    for mode, metrics in lateral.get("by_composition", {}).items():
+        lines.append(
+            f"- {mode}：时长 {_format_number(metrics['observed_duration_s'])} s，"
+            f"坡度 RMSE {_format_number(metrics['bank_error_rmse_deg'])}°，"
+            f"操纵力限幅时间占比 {_format_number(metrics['force_limit_time_fraction'])}。"
+        )
     hess = report["hess"]
     lines.extend(
         [
@@ -746,6 +765,11 @@ def write_mission_metrics(
         "control_model_id",
         *CONTROL_AXES,
         *HESS_DIAGNOSTIC_FIELDS,
+        *(f"roll_{field}" for field in ROLL_DIAGNOSTIC_FIELDS),
+        "roll_raw_target_deg",
+        "roll_cross_track_m",
+        "target_roll_deg",
+        "actual_roll_deg",
         "target_pitch_deg",
         "actual_pitch_deg",
         *TRACKING_FIELDS,
@@ -780,5 +804,12 @@ def write_mission_metrics(
                 {field: metadata_dict.get(field) for field in HESS_DIAGNOSTIC_FIELDS}
             )
             row.update({field: sample_dict.get(field) for field in columns if field in sample_dict})
+            lateral = metadata_dict.get("hess_roll")
+            if isinstance(lateral, dict):
+                row.update({f"roll_{key}": lateral.get(key) for key in ROLL_DIAGNOSTIC_FIELDS})
+                reference = lateral.get("guidance")
+                if isinstance(reference, dict):
+                    row["roll_raw_target_deg"] = reference.get("raw_deg")
+                    row["roll_cross_track_m"] = reference.get("cross_track_m")
             writer.writerow(row)
     return report

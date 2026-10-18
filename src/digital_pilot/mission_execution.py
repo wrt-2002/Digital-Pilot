@@ -883,6 +883,15 @@ class FullMissionExecutor:
         longitude = number("position.longitude_deg")
         along, cross = self.config.runway.to_runway_frame(latitude, longitude)
         pitch_reference = mission_pitch_reference(self.config, guidance, snapshot)
+        roll_reference = guidance.target_roll_deg
+        lateral = output.metadata.get("hess_roll")
+        if isinstance(lateral, dict) and lateral.get("active") is True and (
+            lateral.get("composition") != "shadow"
+        ):
+            candidate_roll = lateral.get("reference_deg")
+            if isinstance(candidate_roll, int | float) and not isinstance(candidate_roll, bool):
+                if math.isfinite(candidate_roll):
+                    roll_reference = float(candidate_roll)
         if output.control_model_id == "hess":
             candidate = output.metadata.get("filtered_pitch_reference_deg")
             if isinstance(candidate, int | float) and not isinstance(candidate, bool):
@@ -901,7 +910,7 @@ class FullMissionExecutor:
             target_airspeed_kt=guidance.target_airspeed_kt,
             target_altitude_ft=guidance.target_altitude_ft,
             target_pitch_deg=pitch_reference,
-            target_roll_deg=guidance.target_roll_deg,
+            target_roll_deg=roll_reference,
             actual_heading_deg=actual_heading,
             actual_airspeed_kt=actual_airspeed,
             actual_altitude_ft=actual_altitude,
@@ -919,7 +928,7 @@ class FullMissionExecutor:
             airspeed_error_kt=guidance.target_airspeed_kt - actual_airspeed,
             altitude_error_ft=altitude_error,
             pitch_error_deg=pitch_reference - actual_pitch,
-            roll_error_deg=guidance.target_roll_deg - actual_roll,
+            roll_error_deg=roll_reference - actual_roll,
         )
 
     async def _write_brakes(self, ratio: float, snapshot: AircraftStateSnapshot) -> None:
