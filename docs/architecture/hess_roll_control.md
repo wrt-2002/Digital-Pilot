@@ -30,5 +30,139 @@ RMSE 不超过 1 度，超调不超过 2 度，进入并保持在正负 1 度范
 
 保留现有受控执行器的 RUN_ID、场景、租约、读回及 ARM 流程。
 滚转写入要求独立的配置绑定标定记录；只有俯仰标定不能启用滚转写入。
-影子运行不会写入 X-Plane。实时数据和校准缺失时报告缺口，不能将离线通过
-表述为实际飞行验证通过。
+`validate_hess_roll.py --mode read-only` 只读采集，不发送控制写入。
+任务执行器中的滚转 `shadow` 模式仍由原控制器写滚转，俯仰等轴照常执行，
+不能将整个任务的 shadow 选项理解成零写入。实时数据和校准缺失时报告缺口，
+不能将离线通过表述为实际飞行验证通过。
+
+## 已实现的控制链
+
+`MissionGuidance → LateralGuidance → 独立 HessPilotCore → 等效力映射
+→ RollOutputComposer → 原 FullMissionExecutor → XPlaneConnect CTRL`。
+
+| 环节 | 实现与边界 |
+|---|---|
+| 航向转坡度 | 磁航向误差 wrap 到 ±180°；转弯率限幅；φ目标 = atan(V真空速 × 转弯率 / g) |
+| 航段转坡度 | 经纬度建立本地真北航段；地速与前视点生成法向加速度；稳态风修正后 φ目标 = atan(a横向 / g) |
+| 参考整形 | 默认 20° 坡度限制、0.5 s 滤波、5°/s 参考变化率；从当前坡度初始化 |
+| Hess 核心 | 误差为 φ参考 − φ实际，保留误差/误差变化率两条时延、内部模型、神经肌肉和随机余差；与俯仰不共享状态 |
+| 采样 | 按实际控制间隔累积，内部固定 0.02 s 积分；默认最大间隔 0.3 s，检测模拟时间倒退、停滞和跳变 |
+| 组合 | legacy 显式坡度、shadow、direct、blend；blend 为权重和；默认接管渐变 2 s |
+| 最终输出 | 默认 ±0.4、0.4/s、1/s²；幅值硬边界优先，可能突破加速度约束时单独记录 |
+| 退出 | 离开启用阶段/高度范围后 Hess 权限归零，输出经限制器回到 legacy；异常通过原执行器中止及释放 |
+| 航段切换 | 由原任务状态机选择航点；仅非 shadow 的 path_follow 增加有界越点捕获，跑道门槛仍按原捕获范围 |
+
+bank_hold 使用任务的 `target_roll_deg`；当前全任务默认该量为 0。
+heading_hold 可直接用于现有任务；path_follow 在没有活动航段的阶段采用任务磁航向，
+进入 RETURN/DESCENT 后采用实际航段。首版默认不启用 APPROACH/FLARE/TOUCHDOWN。
+
+身体轴角速度 p 不等于一般姿态下的欧拉坡度变化率：
+φ̇ = p + tan(θ)(q sinφ + r cosφ)。本实现用实际坡度误差的滤波差分驱动 Hess
+误差变化率通道，没有把 −p 直接当作误差导数；p 与 β 用于运行范围检查。
+q、r、真航向和真航迹在只读记录中保留。偏航仍使用原控制器，尚未实现协调转弯
+方向舵控制或荷兰滚/螺旋模态辨识；真实横侧向耦合必须在后续试飞中验证。
+
+新增状态通过 `lateral_state.yaml` 显式启用，不改变默认飞机包内容哈希。
+该扩展同时读 `acf_ICAO` 并要求 `C172`。ICAO 校验不能区分所有 C172 插件机型；
+仍须加载指定 Laminar C172SP，使用对应 ACF 文件哈希、包哈希与配置哈希绑定标定。
+
+## 运行方式
+
+在项目根目录使用 PowerShell。环境设置模块不自动加载 `.env.local`，需要设置：
+
+```powershell
+$env:XPLANE11_ROOT = 'C:\Program Files (x86)\Steam\steamapps\common\X-Plane 11'
+```
+
+1. 重现离线比较（legacy / blend / direct × 四组空速/步长，共 12 工况）：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/validate_hess_roll.py --mode offline --output test-results/runs/roll-local/offline.json
+```
+
+默认实验清单故意不填写映射。离线工具在其缺失时明确采用 `0.1 ratio/N, sign=+1`
+的假设，仅用于合成对象，并在结果中写 `assumed_mapping=true`。它不会更新清单或生成
+获准写入的标定。输出路径必须是新路径，以免覆盖证据。
+
+2. 读取实际 X-Plane 状态：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/validate_hess_roll.py --mode read-only --duration-s 10 --output test-results/runs/roll-local/read-only.json
+```
+
+X-Plane 必须进入实际飞行场景。工具只使用 GETD；默认 127.0.0.1:49009，支持
+`--host` / `--port` / `--xplane-root`。记录包含时间、姿态、p/q/r、β、航迹、
+驾驶盘输入，以及飞机包和 ACF 哈希。
+
+3. 空中辨识：在独立且已稳定的人工操纵场景中采集小幅左右输入，保持速度近似恒定。
+至少 80 点，训练段与末尾留出验证段均须有激励；要求离地、AGL ≥300 ft、TAS
+55–130 kt、坡度 ≤20°、|β|≤5°、自动驾驶关闭、未暂停、连续采样。
+
+```powershell
+.\.venv\Scripts\python.exe scripts/validate_hess_roll.py --mode identify --input test-results/runs/roll-local/airborne.json --output test-results/runs/roll-local/identified.json
+```
+
+辨识局部模型 `ṗ = a p + b u + c`，输出方向、时间常数、静态增益和留出段误差。
+这里 u 是驾驶盘比率，不是副翼偏角。结果状态固定为 `CANDIDATE_REQUIRES_REVIEW`，
+不能自动认定 Hess 等效力映射或多轴稳定性已经标定。
+
+4. 创建本地滚转清单副本，填写已验证的独立 `mapping.gain_ratio_per_n`、`mapping.sign`，
+选择 guidance.mode 和 execution.composition。原俯仰增益、符号、组合设置沿用当前
+已验证的俯仰配置；不要从离线例子推导其实际值。用以下新模式预览完整配置哈希：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_g12_g14_strict.py --describe-controller --run-id roll-config --control-model hess --hess-pitch-gain-ratio-per-n $pitchGain --hess-pitch-sign $pitchSign --hess-roll-manifest $rollManifest
+```
+
+`$pitchGain`、`$pitchSign`、`$rollManifest` 需要先设置为实际俯仰参数和本地滚转清单路径。
+若俯仰组合或采样率使用非默认值，预览命令也必须传入相同参数。
+该模式不接触网络、不要求或授予写入权限。
+
+5. 审核辨识结果、调整控制参数并验证后，建立 JSON 滚转标定记录，必填字段：
+
+| 字段 | 值来源 |
+|---|---|
+| calibration_id | 此次独立滚转标定编号 |
+| aircraft_id | xplane11.laminar.c172sp.steam |
+| aircraft_package_hash / aircraft_file_sha256 | 对应扩展包与实际 ACF 的 SHA256 |
+| controller_hash | 上述预览返回的完整控制链哈希，包含俯仰/任务/滚转配置 |
+| evidence_path / evidence_sha256 | 经审核的标定证据文件及其 SHA256；相对路径按标定 JSON 目录解析 |
+| minimum_tas_kt / maximum_tas_kt | 实测覆盖并认可的空速范围，禁止无依据扩大 |
+| simulator_only | true |
+
+6. 进入既有 G12/G13/G14 受控流程时，在原来的 Hess 俯仰运行命令上增加：
+
+```text
+--hess-roll-manifest <滚转清单.yaml>
+--roll-calibration <滚转标定.json>
+--approve-hess-roll-live-test
+```
+
+原 `--approve-hess-live-test`、俯仰标定参数、阶段前置证据、场景检查、现场 `ARM RUN_ID`
+输入及控制权释放均保留。默认无滚转清单的命令保持原俯仰运行方式。
+shadow 不要求滚转写入标定，但需要显式的实验映射来计算候选输出；任务中原轴仍会写入。
+切换 direct/blend、参数、飞机文件、任务配置或采样周期后须重新匹配标定，不能复用旧哈希。
+
+## 2026-10-18 验证结果与未完成试飞项
+
+- 基线原有 194 项测试通过；增加滚转测试后完整测试为 243 项。
+- `ruff check src tests scripts/run_g12_g14_strict.py scripts/validate_hess_roll.py`
+  与 `mypy src/digital_pilot` 通过。全量 `ruff check scripts` 包含既有报告生成脚本
+  的格式问题；原 strict dry gate 因此不能宣称通过，未修改这些无关报告脚本或放宽原门槛。
+- 合成对象使用 `ṗ=-2p+30u`（90 kt），增益按 V²、阻尼按 V 缩放；它不是实测 C172。
+  12 个组合工况通过粗筛：稳态 RMSE ≤1°、最大坡度 ≤20°、限幅时间占比 ≤10%。
+  这与前述更严格的试飞筛查目标分开记录。
+- Hess direct：70/90/110 kt 的末 5 秒坡度 RMSE 为 0.030–0.048° 左右（70 kt 为 0.042°），
+  最大坡度 10.62–10.95°，力限幅占比 2.72–5.47%。70 kt 尚未满足 5% 的较严格目标。
+- 合成航段工况从 150 m 横向偏差开始，100 s 后横向偏差 <10 m；这不是实际横风试飞。
+- 对运行中的 X-Plane 11 完成两轮只读采集：77 点横侧向接口检查，随后 48 点带真实
+  ICAO 校验的复查；ICAO=C172，无 stale 状态，实际场景为 CYKF 08 地面发动机运行。
+- CTRL 报文端到端测试使用截获传输，验证四轴字段顺序与值。本轮真实模拟器控制写入为 0。
+
+本地证据目录：`test-results/runs/hess-roll-w7-20261018/`，包含
+`offline-final.json`、`xplane-readonly.json`、`xplane-readonly-identity.json`。
+该目录按现有规则不提交 Git；实验清单仍标记 `experimental_uncalibrated`。
+
+**尚未完成**：真实空中左右输入辨识、滚转映射冻结、正负坡度阶跃与航向捕获、
+横风航段、多轴耦合/掉高/空速损失、扰动与中断释放的实机试飞。
+上述事项需要空中场景和独立标定证据；地面只读联调不能代替闭环试飞通过。

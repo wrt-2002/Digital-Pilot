@@ -351,6 +351,7 @@ def _build_controller(
     *, package: AircraftPackage | None = None,
 ) -> HessMissionController | None:
     roll_path = getattr(args, "hess_roll_manifest", None)
+    offline = bool(getattr(args, "dry_run", False) or getattr(args, "describe_controller", False))
     if roll_path is None and (
         getattr(args, "roll_calibration", None) is not None
         or getattr(args, "approve_hess_roll_live_test", False)
@@ -360,9 +361,9 @@ def _build_controller(
         if roll_path is not None:
             raise ValueError("--hess-roll-manifest requires --control-model hess")
         return None
-    if not args.approve_hess_live_test:
+    if not offline and not args.approve_hess_live_test:
         raise PermissionError("Live Hess control requires --approve-hess-live-test")
-    if not args.hess_calibration_id:
+    if not offline and not args.hess_calibration_id:
         raise PermissionError("Live Hess control requires --hess-calibration-id")
     manifest = HessModelManifest.load(ROOT / "configs/control_models/hess/manifest.yaml")
     parameters = manifest.resolve_parameters(
@@ -421,12 +422,14 @@ def _build_controller(
         parameters,
         mapping,
         control_period_s=1.0 / args.sample_hz,
-        live_write_approved=True,
+        live_write_approved=not offline,
         calibration_id=args.hess_calibration_id,
         mission_control=mission_control,
         roll_manifest=roll_manifest,
         roll_calibration=roll_calibration,
-        roll_live_write_approved=getattr(args, "approve_hess_roll_live_test", False),
+        roll_live_write_approved=(
+            not offline and getattr(args, "approve_hess_roll_live_test", False)
+        ),
         aircraft_package_hash=package.content_hash if package is not None else None,
         aircraft_file_hash=sha256_file(get_settings().c172sp_acf_path),
     )
@@ -644,6 +647,8 @@ def parser() -> argparse.ArgumentParser:
     value = argparse.ArgumentParser(description="CYKF runway 08 G12-G14 strict runner")
     mode = value.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--describe-controller", action="store_true",
+                      help="Print the exact roll configuration hash without network access")
     mode.add_argument("--execute-stage", choices=("G12", "G13", "G14"))
     value.add_argument("--run-id", required=True)
     value.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -708,6 +713,20 @@ def parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = parser().parse_args()
     config = FullMissionConfig.load(args.config)
+    if args.describe_controller:
+        controller = _build_controller(args, config)
+        if controller is None or controller.roll_channel is None:
+            raise ValueError("--describe-controller requires Hess and a roll manifest")
+        lateral = controller.roll_channel
+        print(json.dumps({
+            "controller_hash": lateral.configuration_hash,
+            "aircraft_package_hash": lateral.package_hash,
+            "aircraft_file_sha256": lateral.aircraft_file_hash,
+            "manifest": lateral.manifest.model_dump(mode="json"),
+            "network_write_packets": 0,
+            "live_write_authorized": False,
+        }, ensure_ascii=False, indent=2))
+        return 0
     if args.dry_run:
         controller = _build_controller(args, config)
         return run_dry_gate(args.run_id, config, controller)
