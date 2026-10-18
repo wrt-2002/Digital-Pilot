@@ -1,0 +1,9 @@
+run_id: HESS-ROLL-ID-20261018-01
+mode: identify
+altitude_ft: 4000
+airspeed_kt: 90
+settle_s: 20
+test_s: 32
+sample_period_s: 0.1
+pulse_amplitude: 0.04
+pulse_segment_s: 1
