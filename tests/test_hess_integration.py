@@ -35,6 +35,7 @@ async def test_hess_shadow_fixture_records_full_chain_and_zero_writes(tmp_path: 
     event_types = {str(event["event_type"]) for event in events}
     assert summary["simulator_writes"] == 0
     assert manifest.control_model_id == "hess"
+    assert manifest.control_model_version == "1.3.0"
     assert manifest.control_model_config_hash
     assert {
         "guidance.command",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import dataclass
 from typing import Any
 
 from digital_pilot.control.hess_config import HessParameters, HessPitchMapping
@@ -12,6 +13,14 @@ from digital_pilot.types import AircraftStateSnapshot, ControlOutput, FlightGuid
 
 class HessCalibrationError(RuntimeError):
     """The modeled pilot force cannot be mapped without explicit calibration."""
+
+
+@dataclass(frozen=True)
+class _PitchMappingResult:
+    output_ratio: float
+    requested_ratio: float
+    amplitude_limit_hit: bool
+    rate_limit_hit: bool
 
 
 def _pitch_deg(snapshot: AircraftStateSnapshot) -> float:
@@ -105,7 +114,8 @@ class HessControlModel(BaseControlModel):
         except ValueError:
             self.reset()
             raise
-        pitch_ratio = self._map_pitch(hess_state.total_pilot_output_n, dt_s)
+        pitch_mapping = self._map_pitch(hess_state.total_pilot_output_n, dt_s)
+        pitch_ratio = pitch_mapping.output_ratio
         self._last_aircraft_id = snapshot.aircraft_id
         self._last_identity_token = snapshot.aircraft_identity_token
         self._last_simulator_time_s = snapshot.simulator_time_s
@@ -125,8 +135,14 @@ class HessControlModel(BaseControlModel):
                 "target_pitch_deg": target_pitch,
                 "actual_pitch_deg": actual_pitch,
                 "tracking_error_deg": tracking_error,
-                "hess_raw_pilot_output_n": hess_state.total_pilot_output_n,
+                "hess_raw_pilot_output_n": hess_state.unconstrained_pilot_output_n,
+                "hess_limited_pilot_output_n": hess_state.total_pilot_output_n,
+                "hess_force_limit_hit": hess_state.pilot_output_limit_hit,
+                "hess_force_clipped_n": hess_state.pilot_output_clipped_n,
+                "hess_pitch_requested_before_limits": pitch_mapping.requested_ratio,
                 "hess_mapped_pitch": pitch_ratio,
+                "hess_pitch_amplitude_limit_hit": pitch_mapping.amplitude_limit_hit,
+                "hess_pitch_rate_limit_hit": pitch_mapping.rate_limit_hit,
                 "hess_state": hess_state.model_dump(mode="json"),
                 "legacy_control_model_id": legacy_output.control_model_id,
                 "axis_ownership": {
@@ -157,26 +173,47 @@ class HessControlModel(BaseControlModel):
             self.reset()
             raise ValueError("Hess simulator time did not advance; controller reset")
 
-    def _map_pitch(self, force_n: float, dt_s: float) -> float:
+    def _map_pitch(self, force_n: float, dt_s: float) -> _PitchMappingResult:
         if not math.isfinite(force_n):
             raise ValueError("Hess pilot output must be finite")
         mapping = self.mapping
         assert mapping.pitch_gain_ratio_per_n is not None
         assert mapping.pitch_sign is not None
         effective_force = 0.0 if abs(force_n) <= mapping.pitch_deadzone_n else force_n
-        requested = (
+        requested_before_limits = (
             effective_force * mapping.pitch_gain_ratio_per_n * mapping.pitch_sign
             + mapping.pitch_bias
         )
-        requested = max(-mapping.pitch_limit, min(mapping.pitch_limit, requested))
+        requested = max(
+            -mapping.pitch_limit,
+            min(mapping.pitch_limit, requested_before_limits),
+        )
+        amplitude_limit_hit = not math.isclose(
+            requested,
+            requested_before_limits,
+            rel_tol=0.0,
+            abs_tol=1.0e-12,
+        )
+        before_rate_limit = requested
         if mapping.pitch_rate_limit_per_s is not None and self._previous_pitch_ratio is not None:
             maximum_delta = mapping.pitch_rate_limit_per_s * dt_s
             requested = max(
                 self._previous_pitch_ratio - maximum_delta,
                 min(self._previous_pitch_ratio + maximum_delta, requested),
             )
+        rate_limit_hit = not math.isclose(
+            requested,
+            before_rate_limit,
+            rel_tol=0.0,
+            abs_tol=1.0e-12,
+        )
         self._previous_pitch_ratio = float(requested)
-        return float(requested)
+        return _PitchMappingResult(
+            output_ratio=float(requested),
+            requested_ratio=float(requested_before_limits),
+            amplitude_limit_hit=amplitude_limit_hit,
+            rate_limit_hit=rate_limit_hit,
+        )
 
 
 class ShadowCompareControlModel(BaseControlModel):

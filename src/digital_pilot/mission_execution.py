@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from digital_pilot.control.mission import HessMissionController
 from digital_pilot.flight_control import (
     PLANEPATH_OVERRIDE_DATAREF,
     ControlledFlightGateway,
@@ -29,10 +30,21 @@ from digital_pilot.full_mission import (
     FullMissionResult,
     FullMissionStateMachine,
     MissionControlModel,
+    MissionGuidance,
     MissionPhaseState,
+    effective_airspeed_kt,
+    mission_pitch_reference,
+    wrapped_heading_error,
 )
 from digital_pilot.provenance import FlightSceneBaseline, FlightWriteAuthorization
 from digital_pilot.types import AircraftStateSnapshot, ControlOutput, FrozenModel
+
+
+def _remaining_cycle_sleep_s(period_s: float, *, started_s: float, now_s: float) -> float:
+    """Sleep only for the unused part of a control period."""
+
+    elapsed_s = max(0.0, now_s - started_s)
+    return max(0.0, period_s - elapsed_s)
 
 
 class MissionAuditRecord(FrozenModel):
@@ -63,9 +75,41 @@ class MissionAuditRecord(FrozenModel):
     target_values: tuple[float, ...] = ()
     actual_values: tuple[float, ...] = ()
     control: ControlOutput | None = None
+    control_sample: MissionControlSample | None = None
     cognitive_trace: CognitiveMissionTrace | None = None
     authority_state: FlightAuthorityState
     reasons: tuple[str, ...] = ()
+
+
+class MissionControlSample(FrozenModel):
+    """Target, aircraft response and runway geometry for one control write."""
+
+    source_rule_id: str
+    waypoint_id: str | None = None
+    target_heading_deg: float
+    target_airspeed_kt: float
+    target_altitude_ft: float | None = None
+    target_pitch_deg: float
+    target_roll_deg: float
+    actual_heading_deg: float
+    actual_airspeed_kt: float
+    actual_altitude_ft: float
+    actual_agl_ft: float
+    actual_pitch_deg: float
+    actual_roll_deg: float
+    vertical_speed_fpm: float
+    ground_speed_mps: float
+    runway_along_m: float
+    runway_cross_track_m: float
+    on_ground: bool
+    heading_error_deg: float
+    airspeed_error_kt: float
+    altitude_error_ft: float | None = None
+    pitch_error_deg: float
+    roll_error_deg: float
+
+
+MissionAuditRecord.model_rebuild()
 
 
 class JsonlMissionAudit:
@@ -202,6 +246,7 @@ class FullMissionExecutor:
         phase_actions_verified = not self.config.actions_for(self.machine.phase)
         try:
             for _ in range(maximum_steps):
+                cycle_started_s = time.monotonic()
                 snapshot = await self._snapshot()
                 self._verify_snapshot(snapshot, authorization)
                 sim_time = snapshot.simulator_time_s
@@ -216,6 +261,12 @@ class FullMissionExecutor:
                     self.controller,
                     dt_s,
                     phase_actions_verified=phase_actions_verified,
+                )
+                control_snapshot = snapshot
+                controller_trace = (
+                    self.controller.last_cognitive_trace
+                    if isinstance(self.controller, HessMissionController)
+                    else None
                 )
                 if step.reasons and step.abort_mode is AbortMode.NONE:
                     for reason in step.reasons:
@@ -274,7 +325,9 @@ class FullMissionExecutor:
                     phase_actions_verified = True
                 if step.abort_mode not in {AbortMode.NONE, AbortMode.GO_AROUND}:
                     return await self._abort(snapshot, step.abort_mode, step.reasons)
-                trace = self.cognition.evaluate(snapshot, step.guidance)
+                trace = controller_trace or self.cognition.evaluate(
+                    control_snapshot, step.guidance
+                )
                 self.audit.append(
                     MissionAuditRecord(
                         monotonic_s=time.monotonic(),
@@ -282,8 +335,8 @@ class FullMissionExecutor:
                         stage=self.stage,
                         event_type="cognitive_cycle",
                         phase=step.phase,
-                        snapshot_sequence=snapshot.sequence,
-                        simulator_time_s=snapshot.simulator_time_s,
+                        snapshot_sequence=control_snapshot.sequence,
+                        simulator_time_s=control_snapshot.simulator_time_s,
                         cognitive_trace=trace,
                         authority_state=self.authority.state,
                     )
@@ -335,7 +388,7 @@ class FullMissionExecutor:
                         authority_released=True,
                         reasons=tuple(self.deviations),
                     )
-                await self._write_control(step.control, snapshot)
+                await self._write_control(step.control, snapshot, step.guidance)
                 if step.phase in {
                     MissionPhaseState.TOUCHDOWN,
                     MissionPhaseState.ROLLOUT,
@@ -354,7 +407,13 @@ class FullMissionExecutor:
                         max_writes=self._maximum_writes(maximum_steps),
                     )
                     self._audit_event("renewal", step.phase, snapshot)
-                await asyncio.sleep(self.sample_period_s)
+                await asyncio.sleep(
+                    _remaining_cycle_sleep_s(
+                        self.sample_period_s,
+                        started_s=cycle_started_s,
+                        now_s=time.monotonic(),
+                    )
+                )
             snapshot = await self._snapshot()
             return await self._abort(
                 snapshot,
@@ -393,9 +452,14 @@ class FullMissionExecutor:
         landing_debug: bool = False,
     ) -> None:
         reasons = []
-        if type(self.controller) is not ClosedLoopMissionController:
+        approved_controller = type(self.controller) is ClosedLoopMissionController or (
+            type(self.controller) is HessMissionController
+            and self.controller.live_write_ready
+        )
+        if not approved_controller:
             reasons.append(
-                "injected mission controller is not approved for controlled flight writes"
+                "injected mission controller is not approved for controlled flight writes "
+                "or lacks calibration"
             )
         if not authorization.valid or self.stage not in authorization.allowed_stages:
             reasons.append("RUN_ID-bound flight authorization is invalid")
@@ -747,7 +811,12 @@ class FullMissionExecutor:
                 self._verify_snapshot(latest, authorization)
         return latest
 
-    async def _write_control(self, output: ControlOutput, snapshot: AircraftStateSnapshot) -> None:
+    async def _write_control(
+        self,
+        output: ControlOutput,
+        snapshot: AircraftStateSnapshot,
+        guidance: MissionGuidance | None = None,
+    ) -> None:
         permit = self.authority.issue_permit(output)
         await self.gateway.write_controls(permit, output)
         rows = await self.gateway.read_datarefs(self.CONTROL_READBACKS)
@@ -781,8 +850,76 @@ class FullMissionExecutor:
                 target_values=expected,
                 actual_values=actual,
                 control=output,
+                control_sample=(
+                    self._control_sample(guidance, snapshot, output)
+                    if guidance is not None
+                    else None
+                ),
                 authority_state=self.authority.state,
             )
+        )
+
+    def _control_sample(
+        self,
+        guidance: MissionGuidance,
+        snapshot: AircraftStateSnapshot,
+        output: ControlOutput,
+    ) -> MissionControlSample:
+        def number(name: str) -> float:
+            value = snapshot.signals.get(name)
+            if not isinstance(value, int | float) or isinstance(value, bool):
+                raise RuntimeError(f"control metric signal unavailable: {name}")
+            result = float(value)
+            if not math.isfinite(result):
+                raise RuntimeError(f"control metric signal is non-finite: {name}")
+            return result
+
+        actual_heading = number("navigation.heading_deg")
+        actual_airspeed = effective_airspeed_kt(snapshot)
+        actual_altitude = number("altitude.msl_ft")
+        actual_pitch = number("attitude.pitch_deg")
+        actual_roll = number("attitude.roll_deg")
+        latitude = number("position.latitude_deg")
+        longitude = number("position.longitude_deg")
+        along, cross = self.config.runway.to_runway_frame(latitude, longitude)
+        pitch_reference = mission_pitch_reference(self.config, guidance, snapshot)
+        if output.control_model_id == "hess":
+            candidate = output.metadata.get("filtered_pitch_reference_deg")
+            if isinstance(candidate, int | float) and not isinstance(candidate, bool):
+                numeric_candidate = float(candidate)
+                if math.isfinite(numeric_candidate):
+                    pitch_reference = numeric_candidate
+        altitude_error = (
+            None
+            if guidance.target_altitude_ft is None
+            else guidance.target_altitude_ft - actual_altitude
+        )
+        return MissionControlSample(
+            source_rule_id=guidance.source_rule_id,
+            waypoint_id=guidance.route_waypoint_id,
+            target_heading_deg=guidance.target_heading_deg,
+            target_airspeed_kt=guidance.target_airspeed_kt,
+            target_altitude_ft=guidance.target_altitude_ft,
+            target_pitch_deg=pitch_reference,
+            target_roll_deg=guidance.target_roll_deg,
+            actual_heading_deg=actual_heading,
+            actual_airspeed_kt=actual_airspeed,
+            actual_altitude_ft=actual_altitude,
+            actual_agl_ft=number("altitude.agl_ft"),
+            actual_pitch_deg=actual_pitch,
+            actual_roll_deg=actual_roll,
+            vertical_speed_fpm=number("vertical_speed.fpm"),
+            ground_speed_mps=number("ground.speed_mps"),
+            runway_along_m=along,
+            runway_cross_track_m=cross,
+            on_ground=bool(snapshot.signals.get("airframe.on_ground")),
+            heading_error_deg=wrapped_heading_error(
+                guidance.target_heading_deg, actual_heading
+            ),
+            airspeed_error_kt=guidance.target_airspeed_kt - actual_airspeed,
+            altitude_error_ft=altitude_error,
+            pitch_error_deg=pitch_reference - actual_pitch,
+            roll_error_deg=guidance.target_roll_deg - actual_roll,
         )
 
     async def _write_brakes(self, ratio: float, snapshot: AircraftStateSnapshot) -> None:

@@ -143,10 +143,10 @@ async def setup_scene(run_id: str, config: FullMissionConfig) -> dict[str, objec
             ("sim/cockpit2/controls/flap_ratio", 0.0),
             ("sim/cockpit2/controls/parking_brake_ratio", 1.0),
             ("sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot", 29.92),
-            # The local X-Plane weather model reports about 2.2 C below its
-            # sea-level setting at this checkpoint.  This produces the
-            # reviewed 24 C ambient condition at 1,800 ft MSL.
-            ("sim/weather/temperature_sealevel_c", 26.2),
+            # This X-Plane 11 weather model reports about 8.6 C below its
+            # sea-level setting at the injected 1,800 ft checkpoint. The value
+            # below was identified from live readback and produces 24 C ambient.
+            ("sim/weather/temperature_sealevel_c", 32.6),
         ):
             await _write_dataref(authority, gateway, dataref, value)
         engine_started = preserve_running_engine

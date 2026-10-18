@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from digital_pilot.control.hess_config import HessParameters
+from digital_pilot.control.hess_config import HessModelManifest, HessParameters
 from digital_pilot.control.hess_core import (
     HessPilotCore,
     NeuromuscularModel,
@@ -75,6 +77,65 @@ def test_hess_delay_histories_and_dynamic_state_persist() -> None:
     assert outputs[0].central_delayed_output == 0.0
     assert outputs[6].neuromuscular_output != 0.0
     assert outputs[7].neuromuscular_output != outputs[6].neuromuscular_output
+
+
+def test_hess_perceptual_deadbands_suppress_subthreshold_chatter() -> None:
+    core = HessPilotCore(
+        _parameters(
+            tau0_s=0.0,
+            tau1_s=0.0,
+            sigma_threshold=10.0,
+            perceptual_error_deadband_deg=0.10,
+            perceptual_error_rate_deadband_deg_s=0.20,
+        )
+    )
+
+    outputs = [core.step(error, 0.1) for error in (0.04, -0.05, 0.08, -0.09)]
+
+    assert all(output.perceived_error_deg == 0.0 for output in outputs)
+    assert all(output.perceived_error_rate_deg_s == 0.0 for output in outputs)
+    assert all(output.error_control == 0.0 for output in outputs)
+    assert all(output.trend_control == 0.0 for output in outputs)
+
+
+def test_tuned_hess_manifest_does_not_saturate_on_recorded_scale_oscillation() -> None:
+    manifest = HessModelManifest.load(Path("configs/control_models/hess/manifest.yaml"))
+    parameters = manifest.resolve_parameters(
+        profile_id="test-pilot",
+        profile_version="1.0.0",
+        skill_level="experienced",
+    )
+    core = HessPilotCore(parameters)
+    times = np.arange(0.0, 60.0, 0.1)
+    errors = 0.35 * np.sin(2.0 * np.pi * 0.67 * times)
+
+    forces = np.array([core.step(float(error), 0.1).total_pilot_output_n for error in errors])
+
+    saturation_fraction = np.mean(
+        np.isclose(np.abs(forces), parameters.max_pilot_output_n)
+    )
+    assert saturation_fraction < 0.01
+    assert np.sqrt(np.mean(forces**2)) < 0.5
+
+
+def test_hess_core_preserves_unconstrained_force_when_output_is_limited() -> None:
+    core = HessPilotCore(
+        _parameters(
+            tau0_s=0.0,
+            tau1_s=0.0,
+            sigma_threshold=10.0,
+            max_pilot_output_n=0.05,
+        )
+    )
+
+    result = core.step(10.0, 0.1)
+
+    assert result.pilot_output_limit_hit is True
+    assert abs(result.total_pilot_output_n) == pytest.approx(0.05)
+    assert abs(result.unconstrained_pilot_output_n) > 0.05
+    assert result.pilot_output_clipped_n == pytest.approx(
+        result.unconstrained_pilot_output_n - result.total_pilot_output_n
+    )
 
 
 def test_neuromuscular_response_is_stable_and_has_unity_steady_gain() -> None:

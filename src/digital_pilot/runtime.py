@@ -84,7 +84,7 @@ class DigitalPilotRuntime:
         duration_s: float | None = None,
         sample_hz: float = 10.0,
         control_model_id: str = "cascaded_pid",
-        control_model_version: str = "1.0.0",
+        control_model_version: str | None = None,
         hess_pitch_gain_ratio_per_n: float | None = None,
         hess_pitch_sign: float | None = None,
     ) -> None:
@@ -102,7 +102,11 @@ class DigitalPilotRuntime:
         )
         self.sample_hz = sample_hz
         self.control_model_id = control_model_id
-        self.control_model_version = control_model_version
+        if control_model_version is None and control_model_id in {"hess", "shadow_compare"}:
+            control_model_version = HessModelManifest.load(
+                project_root / "configs" / "control_models" / "hess" / "manifest.yaml"
+            ).version
+        self.control_model_version = control_model_version or "1.0.0"
         self.hess_pitch_gain_ratio_per_n = hess_pitch_gain_ratio_per_n
         self.hess_pitch_sign = hess_pitch_sign
         self.motor: MotorModule | None = None

@@ -64,6 +64,15 @@ async def _write_dataref(
     await gateway.write_dataref(permit, dataref, values)
 
 
+async def _write_command(
+    authority: FlightControlAuthorityManager,
+    gateway: ControlledFlightXpcGateway,
+    command: str,
+) -> None:
+    permit = authority.issue_command_permit(command, "once")
+    await gateway.write_command(permit, command, "once")
+
+
 async def setup_scene(
     run_id: str, config: FullMissionConfig, *, after_start: bool = False
 ) -> dict[str, object]:
@@ -113,6 +122,9 @@ async def setup_scene(
             ("sim/cockpit2/engine/actuators/throttle_ratio", 0.0),
             ("sim/cockpit2/engine/actuators/mixture_ratio", 0.0),
             ("sim/cockpit/engine/fuel_tank_selector", 4.0),
+            # X-Plane exposes total fuel mass in kilograms.  Use a deterministic
+            # 90 kg load (about 198 lb), comfortably above the 80 lb G12 gate.
+            ("sim/flightmodel/weight/m_fuel_total", 90.0),
             ("sim/cockpit2/engine/actuators/fuel_pump_on", 0.0),
             ("sim/cockpit2/engine/actuators/ignition_key", 0.0),
             ("sim/flightmodel/engine/ENGN_running", 0.0),
@@ -123,8 +135,26 @@ async def setup_scene(
             ("sim/cockpit2/switches/landing_lights_on", 0.0),
             ("sim/cockpit2/switches/taxi_light_on", 0.0),
             ("sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot", 29.92),
+            # The reviewed scene is clear/calm with 24 C ambient temperature at
+            # CYKF elevation. X-Plane derives ambient temperature from the
+            # sea-level value using its lapse model, hence the 26 C setting.
+            ("sim/weather/temperature_sealevel_c", 26.0),
+            ("sim/weather/wind_speed_kt", 0.0),
+            ("sim/weather/barometer_sealevel_inhg", 29.92),
+            ("sim/weather/visibility_reported_m", 160000.0),
         ):
             await _write_dataref(authority, gateway, dataref, value)
+        # The Laminar C172 can restore array-backed actuator DataRefs from its
+        # cockpit state on the next frame.  Use X-Plane's documented commands
+        # as the authoritative cold-dark transition, then verify the readback.
+        for command in (
+            "sim/starters/shut_down",
+            "sim/engines/mixture_min",
+            "sim/magnetos/magnetos_off",
+            "sim/systems/avionics_off",
+            "sim/electrical/battery_1_off",
+        ):
+            await _write_command(authority, gateway, command)
         permit = authority.issue_position_permit(position)
         await gateway.write_position(permit, position)
         for dataref in (
@@ -152,6 +182,36 @@ async def setup_scene(
                 ("sim/cockpit2/engine/actuators/ignition_key", 3.0),
             ):
                 await _write_dataref(authority, gateway, dataref, value)
+            # Establish the explicit reviewed after-start checkpoint using the
+            # simulator's documented instant-start operation. This setup action
+            # is kept separate from the SOP engine-start validation.
+            quick_start = "sim/operation/quick_start"
+            quick_start_permit = authority.issue_command_permit(quick_start, "once")
+            await gateway.write_command(quick_start_permit, quick_start, "once")
+            # Quick-start may reload X-Plane's configured start location. Reapply
+            # the reviewed CYKF checkpoint atomically after the engine is running.
+            await _write_dataref(authority, gateway, "sim/time/paused", 1.0)
+            await _write_dataref(
+                authority,
+                gateway,
+                PLANEPATH_OVERRIDE_DATAREF,
+                planepath_override_values(True),
+            )
+            after_start_position_permit = authority.issue_position_permit(position)
+            await gateway.write_position(after_start_position_permit, position)
+            for velocity_dataref in (
+                "sim/flightmodel/position/local_vx",
+                "sim/flightmodel/position/local_vy",
+                "sim/flightmodel/position/local_vz",
+            ):
+                await _write_dataref(authority, gateway, velocity_dataref, 0.0)
+            await _write_dataref(
+                authority,
+                gateway,
+                PLANEPATH_OVERRIDE_DATAREF,
+                planepath_override_values(False),
+            )
+            await _write_dataref(authority, gateway, "sim/time/paused", 0.0)
             await asyncio.sleep(1.0)
             await _write_dataref(
                 authority,
@@ -213,13 +273,25 @@ async def setup_scene(
     engine_running = bool(final.signals["engine.running"])
     engine_rpm = _number(final, "engine.rpm")
     oil_pressure = _number(final, "engine.oil_pressure_psi")
+    fuel_total_lb = _number(final, "fuel.total_lb")
+    if fuel_total_lb < 80.0:
+        problems.append("fuel load did not reach the 80 lb G12 minimum")
     if after_start:
         if not engine_running or not 500.0 <= engine_rpm <= 1200.0:
             problems.append("engine did not reach the approved after-start RPM range")
         if oil_pressure < 20.0:
             problems.append("engine did not establish minimum oil pressure")
-    elif engine_running:
-        problems.append("engine did not reach the cold-dark state")
+    else:
+        if engine_running:
+            problems.append("engine did not reach the cold-dark state")
+        if bool(final.signals["electrical.master"]):
+            problems.append("battery did not reach the cold-dark state")
+        if bool(final.signals["avionics.master"]):
+            problems.append("avionics did not reach the cold-dark state")
+        if _number(final, "ignition.key_position") > 0.01:
+            problems.append("ignition did not reach the cold-dark state")
+        if _number(final, "engine.mixture_ratio") > 0.02:
+            problems.append("mixture did not reach the cold-dark state")
     report: dict[str, object] = {
         "run_id": run_id,
         "operation": (
@@ -240,6 +312,11 @@ async def setup_scene(
             "engine_running": engine_running,
             "engine_rpm": engine_rpm,
             "engine_oil_pressure_psi": oil_pressure,
+            "electrical_master": final.signals["electrical.master"],
+            "avionics_master": final.signals["avionics.master"],
+            "ignition_key_position": final.signals["ignition.key_position"],
+            "mixture_ratio": final.signals["engine.mixture_ratio"],
+            "fuel_total_lb": fuel_total_lb,
             "temperature_c": final.signals["weather.temperature_c"],
         },
     }

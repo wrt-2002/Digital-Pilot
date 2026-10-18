@@ -246,8 +246,10 @@ class NeuromuscularModel:
 
 class HessStepResult(FrozenModel):
     tracking_error_deg: float
+    perceived_error_deg: float
     error_rate: float
     delayed_error_rate: float
+    perceived_error_rate_deg_s: float
     sigma: float = Field(ge=0.0, le=1.0)
     error_control: float
     trend_control: float
@@ -260,7 +262,10 @@ class HessStepResult(FrozenModel):
     internal_model_output: float
     deterministic_pilot_output_n: float
     pilot_remnant_n: float
+    unconstrained_pilot_output_n: float
     total_pilot_output_n: float
+    pilot_output_limit_hit: bool
+    pilot_output_clipped_n: float
 
 
 class HessPilotCore:
@@ -325,11 +330,19 @@ class HessPilotCore:
         if not math.isclose(dt_s, self._dt_s, rel_tol=1.0e-9, abs_tol=1.0e-12):
             raise ValueError("HessPilotCore requires a fixed timestep")
 
-        error_rate = self.error_rate_estimator.step(tracking_error_deg, dt_s)
+        perceived_error = self._apply_deadband(
+            tracking_error_deg,
+            self.parameters.perceptual_error_deadband_deg,
+        )
+        error_rate = self.error_rate_estimator.step(perceived_error, dt_s)
         delayed_error_rate = self.trend_delay.step(error_rate)
-        sigma = self.sigma_strategy.value(error_rate)
-        error_control = self.parameters.ke * tracking_error_deg
-        trend_control = self.parameters.kedot * delayed_error_rate
+        perceived_error_rate = self._apply_deadband(
+            delayed_error_rate,
+            self.parameters.perceptual_error_rate_deadband_deg_s,
+        )
+        sigma = self.sigma_strategy.value(perceived_error_rate)
+        error_control = self.parameters.ke * perceived_error
+        trend_control = self.parameters.kedot * perceived_error_rate
         strategy_control = (1.0 - sigma) * error_control + sigma * trend_control
         decision_output = self.parameters.yde_gain * strategy_control
         central_delayed_output = self.central_delay.step(decision_output)
@@ -340,19 +353,28 @@ class HessPilotCore:
         deterministic = self.neuromuscular.step(neuromuscular_input, dt_s)
         internal_model_output = self.internal_model.step(deterministic, dt_s)
         remnant = self.remnant.step(dt_s)
+        unconstrained_total = float(deterministic + remnant)
         total = float(
             np.clip(
-                deterministic + remnant,
+                unconstrained_total,
                 -self.parameters.max_pilot_output_n,
                 self.parameters.max_pilot_output_n,
             )
+        )
+        output_limit_hit = not math.isclose(
+            total,
+            unconstrained_total,
+            rel_tol=0.0,
+            abs_tol=1.0e-12,
         )
         self.last_deterministic_output = float(deterministic)
         self.last_internal_model_output = float(internal_model_output)
         result = HessStepResult(
             tracking_error_deg=float(tracking_error_deg),
+            perceived_error_deg=float(perceived_error),
             error_rate=float(error_rate),
             delayed_error_rate=float(delayed_error_rate),
+            perceived_error_rate_deg_s=float(perceived_error_rate),
             sigma=float(sigma),
             error_control=float(error_control),
             trend_control=float(trend_control),
@@ -365,7 +387,19 @@ class HessPilotCore:
             internal_model_output=float(internal_model_output),
             deterministic_pilot_output_n=float(deterministic),
             pilot_remnant_n=float(remnant),
+            unconstrained_pilot_output_n=unconstrained_total,
             total_pilot_output_n=total,
+            pilot_output_limit_hit=output_limit_hit,
+            pilot_output_clipped_n=unconstrained_total - total,
         )
         self.last_result = result
         return result
+
+    @staticmethod
+    def _apply_deadband(value: float, threshold: float) -> float:
+        """Continuous deadband matching a pilot's finite perception threshold."""
+
+        magnitude = abs(float(value))
+        if magnitude <= threshold:
+            return 0.0
+        return math.copysign(magnitude - threshold, value)

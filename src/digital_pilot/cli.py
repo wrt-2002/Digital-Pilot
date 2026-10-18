@@ -90,7 +90,7 @@ async def async_main(args: argparse.Namespace) -> int:
         args.duration_s,
         args.sample_hz,
         args.control_model,
-        "1.0.0",
+        None,
         args.hess_pitch_gain_ratio_per_n,
         args.hess_pitch_sign,
     )

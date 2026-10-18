@@ -36,6 +36,63 @@ The numeric calibration shown is a test value, not an identified C172 control ma
 permission to use Hess for live control. See
 `docs/architecture/hess_control_integration.md` for architecture, provenance, and validation limits.
 
+The staged G12-G14 runner can now compose the full SOP/QN-ACTR/Hess/X-Plane feedback loop.
+Live use remains fail-closed and requires an identified simulator mapping, a calibration ID,
+the normal RUN_ID-bound flight authorization, the local `ARM <RUN_ID>` confirmation, and all
+existing staged scene/prerequisite gates. Validate the composition without simulator writes first:
+
+Hess `1.3.0` defaults to the reviewed legacy pitch loop plus a phase-scheduled Hess residual.
+The residual authority ramps smoothly and is capped at 5% to 15% by phase; Hess and legacy share
+one filtered pitch reference, and the final combined pitch command has unified amplitude, rate and
+acceleration limits. Use `--hess-composition direct` only for an explicitly reviewed comparison
+run.
+
+```powershell
+python scripts/run_g12_g14_strict.py --dry-run --run-id DRY-RUN-ID `
+  --control-model hess --hess-pitch-gain-ratio-per-n <identified-gain> `
+  --hess-pitch-sign <identified-sign> --hess-pitch-limit <reviewed-limit> `
+  --hess-pitch-rate-limit-per-s <reviewed-rate> `
+  --hess-calibration-id <calibration-record-id> --approve-hess-live-test
+```
+
+Do not substitute the README's earlier `0.1` shadow example for an identified live mapping.
+
+After staged G12 and both G13 cases have passed, the uninterrupted simulator-only mission is
+run as G14. It covers take-off roll, rotation, climb, level-off, cruise, rectangular return,
+descent, approach, flare, touchdown, rollout, stop and shutdown:
+
+```powershell
+python scripts/run_g12_g14_strict.py --execute-stage G14 --run-id <new-run-id> `
+  --g12-run <passed-g12-run> --g13-landing-run <passed-g13-landing-run> `
+  --g13-go-around-run <passed-g13-go-around-run> --control-model hess `
+  --hess-pitch-gain-ratio-per-n <identified-gain> --hess-pitch-sign <identified-sign> `
+  --hess-pitch-limit <reviewed-limit> --hess-pitch-rate-limit-per-s <reviewed-rate> `
+  --hess-calibration-id <calibration-record-id> --approve-hess-live-test
+```
+
+Each controlled run now writes `reports/control_metrics.json`,
+`reports/control_metrics.md` and `reports/control_timeseries.csv`. These contain phase duration,
+pitch/roll/heading/airspeed/altitude tracking errors, command RMS and slew, saturation, workload,
+configured envelope checks and full-flow coverage. Existing immutable audits can be analyzed
+without simulator writes:
+
+```powershell
+python scripts/analyze_mission_metrics.py --run-id <run-id> --stage G12
+```
+
+Before creating a new calibration record, replay an existing immutable audit against candidate
+Hess gain scales. This checks force saturation only and does not claim closed-loop effectiveness:
+
+```powershell
+python scripts/replay_hess_calibration.py `
+  --audit test-results/runs/<run-id>/evidence/telemetry/G12/mission_audit.jsonl `
+  --output test-results/runs/<run-id>/reports/hess_replay_calibration.json
+```
+
+New metrics distinguish unconstrained and limited Hess force, report the longest continuous
+limit interval and mark the calibration `NEEDS_RECALIBRATION` when limit share exceeds 10% or a
+continuous interval exceeds one second.
+
 Use `--source xpc` only while X-Plane 11 and XPlaneConnect are running. It remains
 read-only.
 

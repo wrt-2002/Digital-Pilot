@@ -47,6 +47,8 @@ class HessParameters(FrozenModel):
         "backward_difference", "low_pass_filtered_derivative"
     ]
     error_rate_filter_cutoff_hz: float = Field(gt=0.0, le=100.0)
+    perceptual_error_deadband_deg: float = Field(default=0.0, ge=0.0, le=5.0)
+    perceptual_error_rate_deadband_deg_s: float = Field(default=0.0, ge=0.0, le=20.0)
     yde_gain: float = Field(gt=0.0, le=10.0)
     max_pilot_output_n: float = Field(gt=0.0, le=20.0)
 
@@ -69,6 +71,8 @@ class HessParameters(FrozenModel):
         "remnant_rms_n",
         "remnant_bandwidth_hz",
         "error_rate_filter_cutoff_hz",
+        "perceptual_error_deadband_deg",
+        "perceptual_error_rate_deadband_deg_s",
         "yde_gain",
         "max_pilot_output_n",
         mode="before",
@@ -181,6 +185,8 @@ class HessManifestParameters(FrozenModel):
         "backward_difference", "low_pass_filtered_derivative"
     ]
     error_rate_filter_cutoff_hz: float
+    perceptual_error_deadband_deg: float = 0.0
+    perceptual_error_rate_deadband_deg_s: float = 0.0
     yde_gain: float
     max_pilot_output_n: float
 
@@ -196,6 +202,29 @@ class HessAxisOwnership(FrozenModel):
     roll: Literal["legacy"]
     yaw: Literal["legacy"]
     throttle: Literal["legacy"]
+
+
+class HessMissionControlConfig(FrozenModel):
+    """Conservative live-composition settings used while Hess is recalibrated."""
+
+    composition: Literal["residual_over_legacy", "direct"] = "residual_over_legacy"
+    authority_fraction: float = Field(default=0.15, gt=0.0, le=1.0)
+    authority_ramp_s: float = Field(default=2.0, ge=0.0, le=30.0)
+    residual_pitch_limit: float = Field(default=0.05, gt=0.0, le=0.30)
+    final_pitch_rate_limit_per_s: float | None = Field(default=0.35, gt=0.0)
+    final_pitch_acceleration_limit_per_s2: float | None = Field(default=1.0, gt=0.0)
+    continuous_force_limit_warning_s: float = Field(default=1.0, gt=0.0, le=30.0)
+    phase_authority_fractions: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("phase_authority_fractions")
+    @classmethod
+    def phase_authority_is_bounded(cls, value: dict[str, float]) -> dict[str, float]:
+        for phase, fraction in value.items():
+            if not phase:
+                raise ValueError("Hess phase authority requires a phase name")
+            if not math.isfinite(fraction) or not 0.0 <= fraction <= 1.0:
+                raise ValueError("Hess phase authority fractions must be within 0..1")
+        return value
 
 
 class HessModelManifest(FrozenModel):
@@ -214,6 +243,9 @@ class HessModelManifest(FrozenModel):
     parameters: HessManifestParameters
     skill_endpoints: HessSkillEndpoints
     xplane_pitch_mapping: HessPitchMapping
+    mission_control: HessMissionControlConfig = Field(
+        default_factory=HessMissionControlConfig
+    )
 
     @classmethod
     def load(cls, path: Path) -> HessModelManifest:

@@ -797,6 +797,9 @@ def main() -> None:
         weather="not_applicable_before_ground_write_confirmation",
         payload="not_applicable_before_ground_write_confirmation",
     )
+    # LATEST_RUN is tracked, so update it before capturing the immutable Git snapshot.
+    # Writing it afterward would make the freshly captured fingerprint stale immediately.
+    write(ROOT / "test-results/LATEST_RUN.txt", RUN_ID + "\n")
     fingerprint = capture_session_fingerprint(
         ROOT,
         RUN_ID,
@@ -815,7 +818,6 @@ def main() -> None:
             "authorization": {"status": "not_granted", "allowed_stages": []},
         },
     )
-    write(ROOT / "test-results/LATEST_RUN.txt", RUN_ID + "\n")
     stage_g0()
     stage_g1()
     stage_g2()

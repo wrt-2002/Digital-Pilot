@@ -44,12 +44,6 @@ def wrapped_heading_error(target_deg: float, actual_deg: float) -> float:
 
 def effective_airspeed_kt(snapshot: AircraftStateSnapshot) -> float:
     indicated = _numeric(snapshot, "airspeed.indicated_kt")
-    true_value = snapshot.signals.get("airspeed.true_kt")
-    if isinstance(true_value, int | float) and not isinstance(true_value, bool):
-        true_airspeed = float(true_value)
-        if math.isfinite(true_airspeed) and true_airspeed >= 0.0:
-            if indicated < 0.0 or (true_airspeed > 5.0 and indicated < 1.0):
-                return true_airspeed
     # During an atomic XPC scene handoff, planepath is deliberately frozen.
     # X-Plane then retains stale derived airspeed gauges even though its local
     # velocity vector already represents the reviewed checkpoint.  Use that
@@ -77,6 +71,12 @@ def effective_airspeed_kt(snapshot: AircraftStateSnapshot) -> float:
                 return indicated
             components.append(numeric)
         return math.sqrt(sum(value**2 for value in components)) * 1.9438444924
+    true_value = snapshot.signals.get("airspeed.true_kt")
+    if isinstance(true_value, int | float) and not isinstance(true_value, bool):
+        true_airspeed = float(true_value)
+        if math.isfinite(true_airspeed) and true_airspeed >= 0.0:
+            if indicated < 0.0 or (true_airspeed > 5.0 and indicated < 1.0):
+                return true_airspeed
     return indicated
 
 
@@ -879,6 +879,8 @@ class ClosedLoopMissionController:
         guidance: MissionGuidance,
         snapshot: AircraftStateSnapshot,
         dt_s: float,
+        *,
+        pitch_reference_deg: float | None = None,
     ) -> ControlOutput:
         if guidance.phase is not self._phase:
             self._phase = guidance.phase
@@ -888,9 +890,14 @@ class ClosedLoopMissionController:
             self.throttle.reset(self.throttle.previous_output)
         actual_airspeed = effective_airspeed_kt(snapshot)
         speed_error = guidance.target_airspeed_kt - actual_airspeed
-        pitch_error = mission_pitch_reference(self.config, guidance, snapshot) - _numeric(
-            snapshot, "attitude.pitch_deg"
+        resolved_pitch_reference = (
+            mission_pitch_reference(self.config, guidance, snapshot)
+            if pitch_reference_deg is None
+            else float(pitch_reference_deg)
         )
+        if not math.isfinite(resolved_pitch_reference):
+            raise ValueError("Mission pitch reference must be finite")
+        pitch_error = resolved_pitch_reference - _numeric(snapshot, "attitude.pitch_deg")
         roll_error = guidance.target_roll_deg - _numeric(snapshot, "attitude.roll_deg")
         heading_error = wrapped_heading_error(
             guidance.target_heading_deg, _numeric(snapshot, "navigation.heading_deg")
@@ -946,6 +953,7 @@ class ClosedLoopMissionController:
                 "source_rule_id": guidance.source_rule_id,
                 "waypoint_id": guidance.route_waypoint_id,
                 "controller_version": self.config.version,
+                "pitch_reference_deg": resolved_pitch_reference,
             },
         )
 

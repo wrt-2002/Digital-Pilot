@@ -194,12 +194,12 @@ phase_actions:
       - {action_id: start.ignition_both, semantic_action: ignition.key,
          dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 3.0,
          verification_signal: ignition.key_position, tolerance: 0.01, source_key: laminar_manual}
-      - {kind: dataref_repeat, action_id: start.crank_and_advance_mixture,
+      - {kind: command_hold, action_id: start.crank_and_advance_mixture,
          semantic_action: engine.start,
-         dataref: sim/cockpit2/engine/actuators/ignition_key, target_value: 4.0,
+         command: sim/starters/engage_starter_1,
          verification_signal: ignition.key_position, verification_value: 3.0,
-         tolerance: 0.01, hold_seconds: 3.0, command_repeat_interval_s: 0.05,
-         outcome_signal: engine.rpm, stop_when_outcome_reached: true,
+         tolerance: 0.01, hold_seconds: 3.0,
+         outcome_signal: engine.rpm,
          outcome_minimum: 300.0, hold_transition_delay_s: 0.3,
          hold_transition_dataref: sim/cockpit2/engine/actuators/mixture_ratio,
          hold_transition_target_value: 1.0,
@@ -274,7 +274,7 @@ phase_actions:
          tolerance: 0.0, source_key: laminar_manual}
       - {action_id: before_takeoff.throttle_idle, semantic_action: engine.throttle,
          dataref: sim/cockpit2/engine/actuators/throttle_ratio, target_value: 0.08,
-         verification_signal: engine.throttle_ratio, tolerance: 0.03,
+         verification_signal: engine.throttle_ratio, tolerance: 0.03, hold_seconds: 1.0,
          outcome_signal: engine.rpm, outcome_minimum: 500.0, outcome_maximum: 1200.0,
          source_key: laminar_manual}
       - {kind: verify, action_id: before_takeoff.avionics_on,

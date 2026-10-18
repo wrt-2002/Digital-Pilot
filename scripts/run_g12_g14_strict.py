@@ -9,6 +9,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from digital_pilot.control.hess_config import (
+    HessMissionControlConfig,
+    HessModelManifest,
+    HessPitchMapping,
+)
+from digital_pilot.control.mission import HessMissionController
 from digital_pilot.flight_control import ControlledFlightXpcGateway, FlightControlAuthorityManager
 from digital_pilot.full_mission import (
     FullMissionConfig,
@@ -17,6 +23,7 @@ from digital_pilot.full_mission import (
     wrapped_heading_error,
 )
 from digital_pilot.mission_execution import FullMissionExecutor, JsonlMissionAudit
+from digital_pilot.mission_metrics import write_mission_metrics
 from digital_pilot.provenance import (
     FlightSceneBaseline,
     FlightWriteAuthorization,
@@ -162,7 +169,15 @@ def verify_live_checkpoint(
     if _number(snapshot, "weather.wind_speed_kt") > 1.0:
         problems.append("wind is outside the calm-paper scenario")
     temperature_tolerance_c = 2.0 if landing_debug or discovery_mode else 1.0
-    if abs(_number(snapshot, "weather.temperature_c") - 24.0) > temperature_tolerance_c:
+    frozen_landing_handoff = (
+        landing_debug
+        and _number(snapshot, "simulator.planepath_override") >= 0.5
+    )
+    if (
+        not frozen_landing_handoff
+        and abs(_number(snapshot, "weather.temperature_c") - 24.0)
+        > temperature_tolerance_c
+    ):
         problems.append(f"ambient temperature is outside 24 +/- {temperature_tolerance_c:g} deg C")
     if abs(_number(snapshot, "weather.sea_level_pressure_inhg") - 29.92) > 0.05:
         problems.append("sea-level pressure is outside 29.92 +/- 0.05 inHg")
@@ -312,6 +327,65 @@ def _scene(
     )
 
 
+def _build_controller(
+    args: argparse.Namespace, config: FullMissionConfig
+) -> HessMissionController | None:
+    if args.control_model == "legacy":
+        return None
+    if not args.approve_hess_live_test:
+        raise PermissionError("Live Hess control requires --approve-hess-live-test")
+    if not args.hess_calibration_id:
+        raise PermissionError("Live Hess control requires --hess-calibration-id")
+    manifest = HessModelManifest.load(ROOT / "configs/control_models/hess/manifest.yaml")
+    parameters = manifest.resolve_parameters(
+        profile_id="reference_standard_pilot",
+        profile_version="1.0.0",
+        skill_level="experienced",
+    )
+    mapping = HessPitchMapping(
+        pitch_gain_ratio_per_n=args.hess_pitch_gain_ratio_per_n,
+        pitch_sign=args.hess_pitch_sign,
+        pitch_limit=args.hess_pitch_limit,
+        pitch_rate_limit_per_s=args.hess_pitch_rate_limit_per_s,
+    )
+    mission_control_updates: dict[str, object] = {}
+    if args.hess_composition is not None:
+        mission_control_updates["composition"] = args.hess_composition
+    if args.hess_authority_fraction is not None:
+        mission_control_updates["authority_fraction"] = args.hess_authority_fraction
+    if args.hess_authority_ramp_s is not None:
+        mission_control_updates["authority_ramp_s"] = args.hess_authority_ramp_s
+    if args.hess_residual_limit is not None:
+        mission_control_updates["residual_pitch_limit"] = args.hess_residual_limit
+    if args.hess_final_pitch_rate_limit_per_s is not None:
+        mission_control_updates["final_pitch_rate_limit_per_s"] = (
+            args.hess_final_pitch_rate_limit_per_s
+        )
+    if args.hess_final_pitch_acceleration_limit_per_s2 is not None:
+        mission_control_updates["final_pitch_acceleration_limit_per_s2"] = (
+            args.hess_final_pitch_acceleration_limit_per_s2
+        )
+    if args.hess_force_limit_warning_s is not None:
+        mission_control_updates["continuous_force_limit_warning_s"] = (
+            args.hess_force_limit_warning_s
+        )
+    mission_control = HessMissionControlConfig.model_validate(
+        {
+            **manifest.mission_control.model_dump(mode="python"),
+            **mission_control_updates,
+        }
+    )
+    return HessMissionController(
+        config,
+        parameters,
+        mapping,
+        control_period_s=1.0 / args.sample_hz,
+        live_write_approved=True,
+        calibration_id=args.hess_calibration_id,
+        mission_control=mission_control,
+    )
+
+
 async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> int:
     stage: Stage = args.execute_stage
     if args.landing_debug and (stage != "G13" or not args.discovery_mode or args.case != "landing"):
@@ -368,6 +442,7 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
         ),
         random_seed=args.seed,
     )
+    controller = _build_controller(args, config)
     expected_arm = f"ARM {args.run_id}"
     entered = input(
         f"Read-only preflight PASS. Type exactly '{expected_arm}' to create flight authority: "
@@ -387,14 +462,16 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
     authority = FlightControlAuthorityManager()
     gateway = ControlledFlightXpcGateway(authority.manager_id)
     live_adapter = AircraftAdapter(package, gateway)
+    audit_path = run / f"evidence/telemetry/{stage}/mission_audit.jsonl"
     executor = FullMissionExecutor(
         config,
         stage,
         authority,
         gateway,
         live_adapter.read_snapshot,
-        JsonlMissionAudit(run / f"evidence/telemetry/{stage}/mission_audit.jsonl"),
+        JsonlMissionAudit(audit_path),
         sample_hz=args.sample_hz,
+        controller=controller,
     )
     _write_json(
         run / "session.json",
@@ -403,6 +480,16 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
             "flight_scene": scene.model_dump(mode="json"),
             "authorization": authorization.model_dump(mode="json"),
             "configuration": config.model_dump(mode="json"),
+            "control_model": {
+                "id": args.control_model,
+                "hess_calibration_id": args.hess_calibration_id,
+                "hess_live_test_approved": args.approve_hess_live_test,
+                "hess_mission_control": (
+                    controller.mission_control.model_dump(mode="json")
+                    if controller is not None
+                    else None
+                ),
+            },
             "initial_state": initial.model_dump(mode="json"),
             "prerequisites": prerequisite_reports,
         },
@@ -420,9 +507,22 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
     )
     completed = result.status in {"PASS", "COMPLETED_WITH_DEVIATIONS"}
     report_status = "DEBUG_COMPLETE" if args.landing_debug and completed else result.status
+    metrics = write_mission_metrics(
+        audit_path,
+        config,
+        run / "reports",
+        mission_status=report_status,
+    )
     report = {
         "run_id": args.run_id,
         "stage": stage,
+        "control_model": args.control_model,
+        "hess_calibration_id": args.hess_calibration_id,
+        "hess_mission_control": (
+            controller.mission_control.model_dump(mode="json")
+            if controller is not None
+            else None
+        ),
         "case": args.case,
         "demo_scope": (
             "landing_debug_from_return_final"
@@ -436,6 +536,16 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
         "debug_mode": args.landing_debug,
         "status": report_status,
         "result": result.model_dump(mode="json"),
+        "control_metrics": {
+            "verdict": metrics["verdict"],
+            "control_samples": metrics["control_samples"],
+            "state_capture_completeness": metrics["state_capture_completeness"],
+            "full_flow_complete": metrics["full_flow_complete"],
+            "acceptance_summary": metrics["acceptance_summary"],
+            "json": "reports/control_metrics.json",
+            "markdown": "reports/control_metrics.md",
+            "timeseries": "reports/control_timeseries.csv",
+        },
         "control_safely_released": result.authority_released,
         "P0": 0 if completed else 1,
         "P1": len(result.reasons) if completed else 0,
@@ -455,7 +565,9 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
         f"- Landing debug: `{args.landing_debug}`\n"
         f"- Control released: `{result.authority_released}`\n"
         f"- Control writes: `{result.control_writes}`\n"
-        f"- Discrete writes: `{result.discrete_writes}`\n",
+        f"- Discrete writes: `{result.discrete_writes}`\n"
+        f"- Metrics verdict: `{metrics['verdict']}`\n"
+        f"- Metrics checks: `{metrics['acceptance_summary']}`\n",
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if completed else 1
@@ -471,6 +583,30 @@ def parser() -> argparse.ArgumentParser:
     value.add_argument("--case", choices=("nominal", "landing", "go-around"), default="nominal")
     value.add_argument("--seed", type=int, default=20240808)
     value.add_argument("--sample-hz", type=float, default=10.0)
+    value.add_argument(
+        "--control-model", choices=("legacy", "hess"), default="legacy"
+    )
+    value.add_argument("--hess-pitch-gain-ratio-per-n", type=float)
+    value.add_argument("--hess-pitch-sign", type=float, choices=(-1.0, 1.0))
+    value.add_argument("--hess-pitch-limit", type=float, default=0.30)
+    value.add_argument("--hess-pitch-rate-limit-per-s", type=float)
+    value.add_argument(
+        "--hess-composition",
+        choices=("residual_over_legacy", "direct"),
+        help="Override the manifest Hess/legacy pitch composition",
+    )
+    value.add_argument("--hess-authority-fraction", type=float)
+    value.add_argument("--hess-authority-ramp-s", type=float)
+    value.add_argument("--hess-residual-limit", type=float)
+    value.add_argument("--hess-final-pitch-rate-limit-per-s", type=float)
+    value.add_argument("--hess-final-pitch-acceleration-limit-per-s2", type=float)
+    value.add_argument("--hess-force-limit-warning-s", type=float)
+    value.add_argument("--hess-calibration-id")
+    value.add_argument(
+        "--approve-hess-live-test",
+        action="store_true",
+        help="Approve the supplied identified Hess mapping for this simulator-only run",
+    )
     value.add_argument(
         "--discovery-mode",
         action="store_true",
@@ -503,6 +639,7 @@ def main() -> int:
     args = parser().parse_args()
     config = FullMissionConfig.load(args.config)
     if args.dry_run:
+        _build_controller(args, config)
         return run_dry_gate(args.run_id, config)
     try:
         return asyncio.run(execute_live(args, config))

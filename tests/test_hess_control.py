@@ -262,6 +262,12 @@ def test_hess_owns_pitch_and_delegates_unsupported_axes() -> None:
     assert output.metadata["target_pitch_deg"] == 5.0
     assert output.metadata["actual_pitch_deg"] == 0.0
     assert output.metadata["tracking_error_deg"] == 5.0
+    assert "hess_raw_pilot_output_n" in output.metadata
+    assert "hess_limited_pilot_output_n" in output.metadata
+    assert "hess_force_limit_hit" in output.metadata
+    assert "hess_pitch_requested_before_limits" in output.metadata
+    assert "hess_pitch_amplitude_limit_hit" in output.metadata
+    assert "hess_pitch_rate_limit_hit" in output.metadata
     assert output.metadata["axis_ownership"] == {
         "pitch": "hess",
         "roll": "legacy_test",

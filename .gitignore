@@ -22,3 +22,8 @@ _qa*/
 test-results/runs/
 selected-test-reports/
 .worktrees/
+
+# Local report QA renders, helper binaries, and Office lock files.
+docs/reports/.qa_*
+docs/reports/_render_*/
+~$*

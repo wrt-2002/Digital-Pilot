@@ -24,7 +24,7 @@ def _number(signals: Mapping[str, object], name: str) -> float:
     return float(value)
 
 
-async def diagnose(session_path: Path, pulses: int) -> None:
+async def diagnose(session_path: Path, pulses: int, command: str | None) -> None:
     session = json.loads(session_path.read_text(encoding="utf-8"))
     authorization = FlightWriteAuthorization.model_validate(session["authorization"])
     package = AircraftPackage.load(ROOT / "configs/aircraft/xplane11.laminar.c172sp.steam")
@@ -41,11 +41,22 @@ async def diagnose(session_path: Path, pulses: int) -> None:
     )
     if not safe:
         raise PermissionError("Starter diagnostic safety preconditions are not met")
-    authority.request_lease(authorization, "G12", ttl_s=10.0, max_writes=pulses + 1)
+    maximum_writes = 6 if command is not None else pulses + 1
+    authority.request_lease(authorization, "G12", ttl_s=10.0, max_writes=maximum_writes)
     try:
+        if command is not None:
+            for dataref, value in (
+                ("sim/cockpit2/electrical/battery_on", 1.0),
+                (IGNITION, 3.0),
+            ):
+                permit = authority.issue_dataref_permit(dataref, (value,))
+                await gateway.write_dataref(permit, dataref, (value,))
+            begin_permit = authority.issue_command_permit(command, "begin")
+            await gateway.write_command(begin_permit, command, "begin")
         for sample in range(pulses):
-            permit = authority.issue_dataref_permit(IGNITION, (4.0,))
-            await gateway.write_dataref(permit, IGNITION, (4.0,))
+            if command is None:
+                permit = authority.issue_dataref_permit(IGNITION, (4.0,))
+                await gateway.write_dataref(permit, IGNITION, (4.0,))
             snapshot = await adapter.read_snapshot()
             print(
                 json.dumps(
@@ -63,8 +74,15 @@ async def diagnose(session_path: Path, pulses: int) -> None:
             )
             await asyncio.sleep(0.05)
     finally:
-        permit = authority.issue_dataref_permit(IGNITION, (3.0,))
-        await gateway.write_dataref(permit, IGNITION, (3.0,))
+        if command is not None:
+            end_permit = authority.issue_command_permit(command, "end")
+            await gateway.write_command(end_permit, command, "end")
+            for dataref, value in ((IGNITION, 0.0), ("sim/cockpit2/electrical/battery_on", 0.0)):
+                permit = authority.issue_dataref_permit(dataref, (value,))
+                await gateway.write_dataref(permit, dataref, (value,))
+        else:
+            permit = authority.issue_dataref_permit(IGNITION, (3.0,))
+            await gateway.write_dataref(permit, IGNITION, (3.0,))
         authority.release()
 
 
@@ -72,8 +90,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Safely diagnose C172 starter DREF")
     parser.add_argument("session", type=Path)
     parser.add_argument("--pulses", type=int, default=1, choices=range(1, 101))
+    parser.add_argument(
+        "--command",
+        choices=("sim/starters/engage_starter_1", "sim/engines/engage_starters"),
+    )
     args = parser.parse_args()
-    asyncio.run(diagnose(args.session, args.pulses))
+    asyncio.run(diagnose(args.session, args.pulses, args.command))
 
 
 if __name__ == "__main__":

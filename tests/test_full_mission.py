@@ -3,13 +3,18 @@ from __future__ import annotations
 import asyncio
 import inspect
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
-from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
+from digital_pilot.control.hess_config import (
+    HessMissionControlConfig,
+    HessModelManifest,
+    HessPitchMapping,
+)
 from digital_pilot.control.mission import HessMissionController
 from digital_pilot.flight_control import (
     ControlledFlightXpcGateway,
@@ -29,7 +34,12 @@ from digital_pilot.full_mission import (
     effective_airspeed_kt,
     wrapped_heading_error,
 )
-from digital_pilot.mission_execution import FullMissionExecutor, JsonlMissionAudit
+from digital_pilot.mission_execution import (
+    FullMissionExecutor,
+    JsonlMissionAudit,
+    _remaining_cycle_sleep_s,
+)
+from digital_pilot.mission_metrics import write_mission_metrics
 from digital_pilot.provenance import FlightSceneBaseline, FlightWriteAuthorization
 from digital_pilot.types import AircraftStateSnapshot
 
@@ -120,7 +130,7 @@ def _scene() -> FlightSceneBaseline:
     )
 
 
-def _hess_mission_controller() -> HessMissionController:
+def _hess_mission_controller(*, live_write_approved: bool = False) -> HessMissionController:
     manifest = HessModelManifest.load(
         Path("configs/control_models/hess/manifest.yaml")
     )
@@ -133,6 +143,8 @@ def _hess_mission_controller() -> HessMissionController:
         _config(),
         parameters,
         HessPitchMapping(pitch_gain_ratio_per_n=0.1, pitch_sign=1.0),
+        live_write_approved=live_write_approved,
+        calibration_id="test-calibration" if live_write_approved else None,
     )
 
 
@@ -174,6 +186,9 @@ def test_full_mission_state_machine_accepts_hess_pitch_controller() -> None:
         "yaw": "cykf08_closed_loop_v1",
         "throttle": "cykf08_closed_loop_v1",
     }
+    assert step.control.metadata["cognitive_trace_id"]
+    assert step.control.metadata["cognitive_snapshot_sequence"] == 1
+    assert step.control.metadata["production_rule_id"] == step.guidance.source_rule_id
     assert step.control.metadata["mission_phase"] == step.phase.value
 
 
@@ -248,9 +263,8 @@ def test_config_sources_route_and_runway_round_trip() -> None:
     crank_id = "start.crank_and_advance_mixture"
     assert start_ids.index("start.ignition_both") < start_ids.index(crank_id)
     crank = next(action for action in start_actions if action.action_id == crank_id)
-    assert crank.kind == "dataref_repeat"
-    assert crank.dataref == "sim/cockpit2/engine/actuators/ignition_key"
-    assert crank.target_value == 4.0
+    assert crank.kind == "command_hold"
+    assert crank.command == "sim/starters/engage_starter_1"
     assert crank.verification_value == 3.0
     assert crank.outcome_signal == "engine.rpm"
     assert 2100.0 < config.runway.length_m < 2200.0
@@ -368,7 +382,8 @@ def test_closed_loop_output_is_limited_and_heading_wraps() -> None:
     frozen = _snapshot(
         **{
             "airspeed.indicated_kt": 0.0,
-            "airspeed.true_kt": 0.0,
+            # Frozen scene handoff must ignore stale derived TAS from a prior flight.
+            "airspeed.true_kt": 91.0,
             "simulator.planepath_override": 1.0,
             "velocity.local_x_mps": 30.0,
             "velocity.local_y_mps": -1.5,
@@ -387,7 +402,7 @@ def test_closed_loop_output_is_limited_and_heading_wraps() -> None:
                 }
             )
         )
-        == 0.0
+        == 91.0
     )
 
 
@@ -1434,6 +1449,51 @@ async def test_g12_full_chain_demo_continues_through_landing_and_shutdown(
 
 
 @pytest.mark.asyncio
+async def test_hess_controls_full_chain_and_produces_complete_metrics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("digital_pilot.mission_execution.asyncio.sleep", _no_sleep)
+    config = _config()
+    authority = FlightControlAuthorityManager()
+    gateway = _AdaptiveGateway(authority.manager_id)
+    reader = _AdaptiveReader(config, gateway)
+    audit_path = tmp_path / "hess-full-chain.jsonl"
+    executor = FullMissionExecutor(
+        config,
+        "G12",
+        authority,
+        gateway,
+        reader,
+        JsonlMissionAudit(audit_path),
+        sample_hz=2.0,
+        controller=_hess_mission_controller(live_write_approved=True),
+    )
+    reader.executor = executor
+
+    result = await executor.run(
+        _authorization(),
+        _scene(),
+        fingerprint_matches=True,
+        continue_advisory_failures=True,
+        continue_through_landing=True,
+        maximum_steps=500,
+    )
+    metrics = write_mission_metrics(
+        audit_path,
+        config,
+        tmp_path / "metrics",
+        mission_status=result.status,
+    )
+
+    assert result.status == "PASS"
+    assert result.final_phase is MissionPhaseState.COMPLETE
+    assert metrics["control_model_ids"] == ["hess"]
+    assert metrics["state_capture_completeness"] == 1.0
+    assert metrics["full_flow_complete"] is True
+    assert metrics["hess"]["samples"] == metrics["control_samples"]
+
+
+@pytest.mark.asyncio
 async def test_g13_landing_and_go_around_terminate_safely(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1616,6 +1676,215 @@ def test_live_preflight_rejects_offline_only_hess_controller(tmp_path: Path) -> 
         )
 
 
+def test_live_preflight_accepts_explicitly_calibrated_hess_controller(
+    tmp_path: Path,
+) -> None:
+    executor, _, _ = _executor_for_unit(
+        tmp_path,
+        controller=_hess_mission_controller(live_write_approved=True),
+    )
+
+    executor._preflight_gate(
+        _authorization(),
+        _scene(),
+        fingerprint_matches=True,
+        prerequisite_g12_passed=False,
+        prerequisite_g13_passed=False,
+        telemetry_healthy=True,
+        conflict_detected=False,
+    )
+
+
+def test_live_hess_composes_bounded_residual_over_reviewed_pitch_controller() -> None:
+    manifest = HessModelManifest.load(Path("configs/control_models/hess/manifest.yaml"))
+    controller = HessMissionController(
+        _config(),
+        manifest.resolve_parameters(
+            profile_id="test-pilot",
+            profile_version="1.0.0",
+            skill_level="experienced",
+        ),
+        HessPitchMapping(pitch_gain_ratio_per_n=0.2, pitch_sign=1.0),
+        live_write_approved=True,
+        calibration_id="test-calibration",
+        legacy_pitch_feedforward=True,
+        hess_residual_limit=0.05,
+    )
+
+    step = FullMissionStateMachine(_config()).step(_snapshot(), controller, 0.1)
+
+    assert abs(step.control.metadata["hess_pitch_residual"]) <= 0.05
+    assert step.control.pitch == pytest.approx(
+        step.control.metadata["legacy_pitch_feedforward"]
+        + step.control.metadata["hess_pitch_residual"]
+    )
+    assert step.control.metadata["pitch_composition"] == (
+        "legacy_feedforward_plus_hess_residual"
+    )
+
+
+def test_hess_residual_authority_ramps_and_exposes_saturation_diagnostics() -> None:
+    manifest = HessModelManifest.load(Path("configs/control_models/hess/manifest.yaml"))
+    controller = HessMissionController(
+        _config(),
+        manifest.resolve_parameters(
+            profile_id="test-pilot",
+            profile_version="1.0.0",
+            skill_level="experienced",
+        ),
+        HessPitchMapping(pitch_gain_ratio_per_n=0.2, pitch_sign=1.0),
+        live_write_approved=True,
+        calibration_id="test-calibration",
+        mission_control=HessMissionControlConfig(
+            composition="residual_over_legacy",
+            authority_fraction=0.20,
+            authority_ramp_s=2.0,
+            residual_pitch_limit=0.05,
+            final_pitch_rate_limit_per_s=None,
+            phase_authority_fractions={"CLIMB": 0.20},
+        ),
+    )
+    guidance = MissionGuidance(
+        phase=MissionPhaseState.CLIMB,
+        target_heading_deg=74.0,
+        target_airspeed_kt=70.0,
+        target_altitude_ft=3000.0,
+        target_pitch_deg=8.0,
+        target_roll_deg=0.0,
+        target_throttle=1.0,
+        source_rule_id="mission.cykf08.climb",
+    )
+
+    first = controller.compute(guidance, _snapshot(), 0.1)
+    second = controller.compute(
+        guidance,
+        _snapshot(sequence=2).model_copy(update={"simulator_time_s": 1.1}),
+        0.1,
+    )
+
+    assert first.metadata["hess_scheduled_authority_fraction"] == pytest.approx(0.20)
+    assert first.metadata["hess_applied_authority_fraction"] == pytest.approx(0.01)
+    assert second.metadata["hess_applied_authority_fraction"] == pytest.approx(0.02)
+    assert first.metadata["hess_pitch_residual"] == pytest.approx(
+        first.metadata["hess_unscaled_pitch"] * 0.01
+    )
+    assert "hess_continuous_force_limit_s" in first.metadata
+    assert "final_pitch_rate_limit_hit" in first.metadata
+
+
+def test_hess_manifest_uses_conservative_live_authority_schedule() -> None:
+    manifest = HessModelManifest.load(Path("configs/control_models/hess/manifest.yaml"))
+
+    assert manifest.version == "1.3.0"
+    assert manifest.mission_control.composition == "residual_over_legacy"
+    assert manifest.mission_control.authority_fraction == pytest.approx(0.15)
+    assert manifest.mission_control.final_pitch_acceleration_limit_per_s2 == pytest.approx(
+        1.0
+    )
+    assert manifest.mission_control.phase_authority_fractions["FLARE"] < 0.10
+
+
+def test_hess_final_pitch_has_bounded_acceleration_and_shared_reference() -> None:
+    manifest = HessModelManifest.load(Path("configs/control_models/hess/manifest.yaml"))
+    controller = HessMissionController(
+        _config(),
+        manifest.resolve_parameters(
+            profile_id="test-pilot",
+            profile_version="1.0.0",
+            skill_level="experienced",
+        ),
+        HessPitchMapping(pitch_gain_ratio_per_n=0.2, pitch_sign=1.0),
+        mission_control=manifest.mission_control,
+    )
+    steady = MissionGuidance(
+        phase=MissionPhaseState.APPROACH,
+        target_heading_deg=74.0,
+        target_airspeed_kt=65.0,
+        target_altitude_ft=1800.0,
+        target_pitch_deg=0.0,
+        target_roll_deg=0.0,
+        target_throttle=0.45,
+        source_rule_id="mission.cykf08.approach",
+    )
+    changed = steady.model_copy(update={"target_pitch_deg": 6.0})
+    reversed_target = steady.model_copy(update={"target_pitch_deg": -4.0})
+
+    first = controller.compute(steady, _snapshot(), 0.1)
+    second_snapshot = _snapshot(sequence=2).model_copy(update={"simulator_time_s": 1.1})
+    second = controller.compute(changed, second_snapshot, 0.1)
+    outputs = [first, second]
+    for sequence in range(3, 13):
+        snapshot = _snapshot(sequence=sequence).model_copy(
+            update={"simulator_time_s": 1.0 + (sequence - 1) * 0.1}
+        )
+        outputs.append(controller.compute(changed, snapshot, 0.1))
+    for sequence in range(13, 25):
+        snapshot = _snapshot(sequence=sequence).model_copy(
+            update={"simulator_time_s": 1.0 + (sequence - 1) * 0.1}
+        )
+        outputs.append(controller.compute(reversed_target, snapshot, 0.1))
+
+    assert second.metadata["legacy_pitch_reference_deg"] == pytest.approx(
+        second.metadata["filtered_pitch_reference_deg"]
+    )
+    assert second.metadata["filtered_pitch_reference_deg"] < 6.0
+    assert second.metadata["final_pitch_acceleration_limit_hit"] is True
+    assert abs(second.metadata["final_pitch_acceleration_per_s2"]) <= 1.0 + 1.0e-12
+    assert abs(second.pitch - first.pitch) <= 0.01 + 1.0e-12
+    actual_rates = [
+        (current.pitch - previous.pitch) / 0.1
+        for previous, current in pairwise(outputs)
+    ]
+    actual_accelerations = [
+        (current - previous) / 0.1
+        for previous, current in pairwise([0.0, *actual_rates])
+    ]
+    assert max(abs(rate) for rate in actual_rates) <= 0.35 + 1.0e-12
+    assert max(abs(value) for value in actual_accelerations) <= 1.0 + 1.0e-12
+    for output, actual_rate, actual_acceleration in zip(
+        outputs[1:], actual_rates, actual_accelerations, strict=True
+    ):
+        assert output.metadata["final_pitch_rate_per_s"] == pytest.approx(actual_rate)
+        assert output.metadata["final_pitch_acceleration_per_s2"] == pytest.approx(
+            actual_acceleration
+        )
+
+
+def test_live_hess_direct_pitch_does_not_add_the_legacy_pitch_loop() -> None:
+    manifest = HessModelManifest.load(Path("configs/control_models/hess/manifest.yaml"))
+    controller = HessMissionController(
+        _config(),
+        manifest.resolve_parameters(
+            profile_id="test-pilot",
+            profile_version="1.0.0",
+            skill_level="experienced",
+        ),
+        HessPitchMapping(pitch_gain_ratio_per_n=0.2, pitch_sign=1.0),
+        live_write_approved=True,
+        calibration_id="test-calibration",
+        legacy_pitch_feedforward=False,
+    )
+
+    step = FullMissionStateMachine(_config()).step(
+        _snapshot(**{"attitude.pitch_deg": 1.0}), controller, 0.1
+    )
+
+    assert step.control.pitch == pytest.approx(step.control.metadata["hess_mapped_pitch"])
+    assert step.control.metadata["pitch_composition"] == "hess_direct"
+    assert step.control.pitch != pytest.approx(
+        step.control.metadata["legacy_pitch_feedforward"]
+        + step.control.metadata["hess_mapped_pitch"]
+    )
+
+
+def test_control_cycle_scheduler_compensates_for_processing_time() -> None:
+    assert _remaining_cycle_sleep_s(0.1, started_s=10.0, now_s=10.024) == pytest.approx(
+        0.076
+    )
+    assert _remaining_cycle_sleep_s(0.1, started_s=10.0, now_s=10.12) == 0.0
+    assert _remaining_cycle_sleep_s(0.1, started_s=10.0, now_s=9.9) == pytest.approx(0.1)
+
+
 def test_discrete_action_execution_cannot_call_continuous_controller() -> None:
     source = inspect.getsource(FullMissionExecutor._execute_action)
 
@@ -1787,7 +2056,7 @@ async def test_action_control_pause_and_abort_readback_failures(
     executor, authority, _ = _executor_for_unit(tmp_path, reader=successful_spring_return)
     authority.request_lease(_authorization(), "G12", ttl_s=10.0, max_writes=100)
     await executor._execute_action(crank, _snapshot())
-    assert executor.discrete_writes == 9
+    assert executor.discrete_writes == 3
 
     async def failed_start_outcome() -> AircraftStateSnapshot:
         return _snapshot(
@@ -1816,8 +2085,10 @@ async def test_action_control_pause_and_abort_readback_failures(
     authority.request_lease(_authorization(), "G12", ttl_s=10.0, max_writes=100)
     with pytest.raises(RuntimeError, match="Hold transition readback mismatch"):
         await executor._execute_action(crank, _snapshot())
-    assert gateway.commands == []
-    assert gateway.datarefs["sim/cockpit2/engine/actuators/ignition_key"] == 3.0
+    assert gateway.commands == [
+        ("sim/starters/engage_starter_1", "begin"),
+        ("sim/starters/engage_starter_1", "end"),
+    ]
 
     conflict_reads = 0
 
@@ -1840,8 +2111,10 @@ async def test_action_control_pause_and_abort_readback_failures(
     authority.request_lease(authorization, "G12", ttl_s=10.0, max_writes=100)
     with pytest.raises(RuntimeError, match="control conflict"):
         await executor._execute_action(crank, _snapshot(), authorization)
-    assert gateway.commands == []
-    assert gateway.datarefs["sim/cockpit2/engine/actuators/ignition_key"] == 3.0
+    assert gateway.commands == [
+        ("sim/starters/engage_starter_1", "begin"),
+        ("sim/starters/engage_starter_1", "end"),
+    ]
 
     class BadReadbackGateway(_AdaptiveGateway):
         def __init__(self, manager_id: str, rows: tuple[tuple[float, ...], ...]) -> None:
