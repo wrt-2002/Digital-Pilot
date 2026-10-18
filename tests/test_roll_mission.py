@@ -1,4 +1,5 @@
 import hashlib
+import struct
 from pathlib import Path
 
 import pytest
@@ -92,3 +93,27 @@ def test_roll_reset_clears_authority_and_delay() -> None:
     assert roll.hess.previous is None
     assert roll.composer.authority == 0
     assert roll.guide.reference is None
+
+
+@pytest.mark.asyncio
+async def test_mission_roll_reaches_correct_xpc_ctrl_field(monkeypatch) -> None:
+    from test_flight_control import _authorization
+
+    from digital_pilot.flight_control import (
+        ControlledFlightXpcGateway,
+        FlightControlAuthorityManager,
+    )
+
+    model = _hess_mission_controller()
+    model.roll_channel = channel("direct")
+    for i in range(1, 41):
+        output = model.compute(guidance(), airborne(i), .1)
+    assert output.roll != 0
+    manager = FlightControlAuthorityManager()
+    manager.request_lease(_authorization(), "G12", ttl_s=1, max_writes=1)
+    gateway = ControlledFlightXpcGateway(manager.manager_id)
+    packets = []
+    monkeypatch.setattr(gateway, "_write_packet_sync", packets.append)
+    await gateway.write_controls(manager.issue_permit(output), output)
+    axes = struct.unpack_from("<4f", packets[0], 5)
+    assert axes == pytest.approx((output.pitch, output.roll, output.yaw, output.throttle))

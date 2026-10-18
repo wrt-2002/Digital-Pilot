@@ -12,7 +12,7 @@ ROOT = Path("configs/aircraft/xplane11.laminar.c172sp.steam")
 def test_extension_is_opt_in_hashed_and_duplicate_safe() -> None:
     original = AircraftPackage.load(ROOT)
     extended = original.with_state_extension(ROOT / "lateral_state.yaml")
-    assert len(extended.datarefs) == len(original.datarefs) + 6
+    assert len(extended.datarefs) == len(original.datarefs) + 7
     assert original.content_hash != extended.content_hash
     assert not original.capabilities.get("lateral_state")
     with pytest.raises(ValueError, match="Duplicate"):
@@ -25,10 +25,25 @@ async def test_adapter_preserves_xplane_rate_units() -> None:
 
     class Gateway:
         async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
-            return tuple((12.5,) * 3 if ref.endswith("/P") else (0.0,) * 3 for ref in refs)
+            return tuple(tuple(map(float, b"C172" + b"\0" * 36)) if ref.endswith("acf_ICAO")
+                         else (12.5,) * 3 if ref.endswith("/P") else (0.0,) * 3 for ref in refs)
 
     snapshot = await AircraftAdapter(package, Gateway()).read_snapshot()
     assert number(snapshot, "rates.roll_deg_s") == 12.5
+    assert snapshot.signals["aircraft.icao"] == "C172"
+
+
+@pytest.mark.asyncio
+async def test_other_loaded_aircraft_is_rejected() -> None:
+    package = AircraftPackage.load(ROOT).with_state_extension(ROOT / "lateral_state.yaml")
+
+    class Gateway:
+        async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+            return tuple(tuple(map(float, b"B738" + b"\0" * 36)) if ref.endswith("acf_ICAO")
+                         else (0.0,) * 3 for ref in refs)
+
+    with pytest.raises(ValueError, match="ICAO mismatch"):
+        await AircraftAdapter(package, Gateway()).read_snapshot()
 
 
 @pytest.mark.parametrize("value", [None, True, "1", float("nan"), float("inf")])

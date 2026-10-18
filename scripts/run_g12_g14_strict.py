@@ -351,6 +351,11 @@ def _build_controller(
     *, package: AircraftPackage | None = None,
 ) -> HessMissionController | None:
     roll_path = getattr(args, "hess_roll_manifest", None)
+    if roll_path is None and (
+        getattr(args, "roll_calibration", None) is not None
+        or getattr(args, "approve_hess_roll_live_test", False)
+    ):
+        raise ValueError("Roll calibration/approval requires --hess-roll-manifest")
     if args.control_model == "legacy":
         if roll_path is not None:
             raise ValueError("--hess-roll-manifest requires --control-model hess")

@@ -31,6 +31,14 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         duration = sum(row["sample_dt_s"] for row in valid)
         return sum(row["sample_dt_s"] for row in valid if row[key]) / duration if duration else None
 
+    exact = [(finite(r.get("force_limit_duration_s")), finite(r.get("core_advanced_s")))
+             for r in rows]
+    exact_valid = [(min(hit, dt), dt) for hit, dt in exact
+                   if hit is not None and dt is not None and 0 <= hit <= dt + 1e-9 and dt > 0]
+    force_fraction = (
+        sum(hit for hit, _ in exact_valid) / sum(dt for _, dt in exact_valid)
+        if exact_valid else fraction("force_limit_hit")
+    )
     return {
         "samples": len(rows), "observed_duration_s": sum(r["sample_dt_s"] for r in rows),
         "bank_error_rmse_deg": weighted("error_deg", rms=True),
@@ -39,8 +47,12 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "roll_rate_max_abs_deg_s": maximum("roll_rate_deg_s"),
         "sideslip_max_abs_deg": maximum("sideslip_deg"),
         "cross_track_rmse_m": weighted("cross_track_m", rms=True),
-        "force_limit_time_fraction": fraction("force_limit_hit"),
-        "maximum_continuous_force_limit_s": maximum("continuous_force_limit_s"),
+        "force_limit_time_fraction": force_fraction,
+        "maximum_continuous_force_limit_s": (
+            maximum("maximum_continuous_force_limit_s")
+            if maximum("maximum_continuous_force_limit_s") is not None
+            else maximum("continuous_force_limit_s")
+        ),
         "command_rate_max_abs_per_s": maximum("command_rate_per_s"),
         "command_acceleration_max_abs_per_s2": maximum("command_acceleration_per_s2"),
         "amplitude_limit_time_fraction": fraction("amplitude_limit_hit"),

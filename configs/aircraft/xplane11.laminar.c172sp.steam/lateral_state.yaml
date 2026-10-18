@@ -1,7 +1,14 @@
 schema_version: "1.0"
+expected_aircraft_icao: C172
 # Optional GETD extension. P/Q/R DataRefs use deg/s, not UDP DATA rad/s.
 # Verify against the installed X-Plane 11 Resources/plugins/DataRefs.txt.
 bindings:
+  - semantic_signal: aircraft.icao
+    dataref: sim/aircraft/view/acf_ICAO
+    unit: text
+    shape: array
+    expected_length: 40
+    value_type: ascii
   - {semantic_signal: rates.roll_deg_s, dataref: sim/flightmodel/position/P, unit: deg/s}
   - {semantic_signal: rates.pitch_deg_s, dataref: sim/flightmodel/position/Q, unit: deg/s}
   - {semantic_signal: rates.yaw_deg_s, dataref: sim/flightmodel/position/R, unit: deg/s}

@@ -134,6 +134,8 @@ class HessMissionController:
         self._maximum_continuous_force_limit_s = 0.0
         self.roll_channel: MissionRollChannel | None = None
         if roll_manifest is not None:
+            if control_period_s > roll_manifest.execution.maximum_sample_gap_s:
+                raise ValueError("Control period exceeds roll maximum sample gap")
             context_hash = hashlib.sha256(json.dumps({
                 "mission": config.model_dump(mode="json"),
                 "pitch_parameters": parameters.model_dump(mode="json"),

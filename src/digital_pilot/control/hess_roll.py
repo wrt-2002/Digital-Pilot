@@ -78,6 +78,7 @@ class HessRollControlModel:
         self.last_result: HessStepResult | None = None
         self.previous: AircraftStateSnapshot | None = None
         self.continuous_force_limit_s = 0.0
+        self.maximum_continuous_force_limit_s = 0.0
 
     def step(
         self, reference_deg: float, snapshot: AircraftStateSnapshot, dt_s: float,
@@ -101,6 +102,8 @@ class HessRollControlModel:
             or (previous.simulator_time_s is not None and (
                 snapshot.simulator_time_s is None
                 or snapshot.simulator_time_s <= previous.simulator_time_s
+                or snapshot.simulator_time_s - previous.simulator_time_s
+                > cfg.maximum_sample_gap_s + 1e-9
             ))
         ):
             self.reset()
@@ -108,15 +111,23 @@ class HessRollControlModel:
         error = reference_deg - actual
         self.accumulated_s += dt_s
         steps = 0
+        force_limit_duration_s = 0.0
         while self.accumulated_s + 1e-12 >= cfg.core_period_s:
             self.last_result = self.core.step(error, cfg.core_period_s)
+            if self.last_result.pilot_output_limit_hit:
+                force_limit_duration_s += cfg.core_period_s
+                self.continuous_force_limit_s += cfg.core_period_s
+                self.maximum_continuous_force_limit_s = max(
+                    self.maximum_continuous_force_limit_s, self.continuous_force_limit_s
+                )
+            else:
+                self.continuous_force_limit_s = 0.0
             self.accumulated_s -= cfg.core_period_s
             steps += 1
         self.accumulated_s = max(0.0, self.accumulated_s)
         result = self.last_result
         force = result.total_pilot_output_n if result is not None else 0.0
-        force_hit = result.pilot_output_limit_hit if result is not None else False
-        self.continuous_force_limit_s = self.continuous_force_limit_s + dt_s if force_hit else 0
+        force_hit = force_limit_duration_s > 0
         mapping = self.manifest.mapping
         assert mapping.gain_ratio_per_n is not None and mapping.sign is not None
         effective_force = 0.0 if abs(force) <= mapping.deadzone_n else force
@@ -130,6 +141,9 @@ class HessRollControlModel:
             "raw_force_n": result.unconstrained_pilot_output_n if result else 0.0,
             "limited_force_n": force, "force_limit_hit": force_hit,
             "continuous_force_limit_s": self.continuous_force_limit_s,
+            "maximum_continuous_force_limit_s": self.maximum_continuous_force_limit_s,
+            "force_limit_duration_s": force_limit_duration_s,
+            "core_advanced_s": steps * cfg.core_period_s,
             "mapped_command": requested, "core_steps": steps,
             "sample_dt_s": dt_s, "core_period_s": cfg.core_period_s,
             "state": result.model_dump(mode="json") if result else None,

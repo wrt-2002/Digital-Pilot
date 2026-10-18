@@ -66,3 +66,11 @@ def test_composer_limits_reversals_and_audits_real_derivative() -> None:
 def test_shadow_never_changes_legacy_output() -> None:
     composer = RollOutputComposer(RollExecutionConfig())
     assert composer.step(100, -0.123, 0.1)[0] == -0.123
+
+
+def test_simulator_time_jump_cannot_hide_behind_small_caller_dt() -> None:
+    model = HessRollControlModel(manifest())
+    model.step(5, state(1), .1)
+    with pytest.raises(ValueError, match="continuity"):
+        model.step(5, state(2).model_copy(update={"simulator_time_s": 10}), .1)
+    assert model.previous is None

@@ -24,7 +24,7 @@ class DataRefBinding(BaseModel):
     index: int = Field(default=0, ge=0)
     scale: float = 1.0
     offset: float = 0.0
-    value_type: Literal["float", "bool"] = "float"
+    value_type: Literal["float", "bool", "ascii"] = "float"
 
 
 class AircraftPackage(BaseModel):
@@ -186,6 +186,8 @@ class AircraftPackage(BaseModel):
                 (self.content_hash + material).encode("utf-8")
             ).hexdigest(),
         })
+        if extension.get("expected_aircraft_icao"):
+            updated.capabilities["expected_aircraft_icao"] = extension["expected_aircraft_icao"]
         updated._validate_contract()
         return updated
 
@@ -208,6 +210,13 @@ class AircraftAdapter:
         for binding, row in zip(bindings, rows, strict=True):
             if len(row) < binding.expected_length or binding.index >= len(row):
                 raise ValueError(f"DataRef row too short for {binding.semantic_signal}")
+            if binding.value_type == "ascii":
+                if any(not math.isfinite(v) or not 0 <= v <= 127 or v != int(v) for v in row):
+                    raise ValueError(f"Invalid ASCII DataRef: {binding.semantic_signal}")
+                signals[binding.semantic_signal] = (
+                    bytes(int(v) for v in row).split(b"\0")[0].decode()
+                )
+                continue
             raw = row[binding.index]
             if not math.isfinite(raw):
                 raise ValueError(f"Non-finite DataRef value for {binding.semantic_signal}")
@@ -223,13 +232,20 @@ class AircraftAdapter:
             ):
                 stale_signals.add(binding.semantic_signal)
         self.sequence += 1
+        identity_token = self.package.package_id
+        expected_icao = self.package.capabilities.get("expected_aircraft_icao")
+        if expected_icao is not None:
+            actual_icao = signals.get("aircraft.icao")
+            if actual_icao != expected_icao:
+                raise ValueError(f"Loaded aircraft ICAO mismatch: {actual_icao!r}")
+            identity_token += f":{actual_icao}"
         return AircraftStateSnapshot(
             timestamp=datetime.now(UTC),
             sequence=self.sequence,
             request_sequence=self.sequence,
             simulator_time_s=self._optional_float(signals.get("simulator.time_s")),
             aircraft_id=self.package.package_id,
-            aircraft_identity_token=self.package.package_id,
+            aircraft_identity_token=identity_token,
             signals=signals,
             source="xpc",
             stale_signals=frozenset(stale_signals),

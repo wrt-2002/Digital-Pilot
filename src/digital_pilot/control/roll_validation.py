@@ -98,7 +98,8 @@ def run_offline_roll_case(
                         "steady": time_s - segment * 24 >= 19})
     steady = [r["target_deg"] - r["actual_deg"] for r in records if r["steady"]]
     rmse = math.sqrt(sum(e * e for e in steady) / len(steady))
-    fraction = sum(bool(r["trace"]["force_limit_hit"]) for r in records) / len(records)
+    fraction = (sum(r["trace"]["force_limit_duration_s"] for r in records)
+                / sum(r["trace"]["core_advanced_s"] for r in records))
     maximum = max(abs(r["actual_deg"]) for r in records)
     return {
         "evidence_type": "synthetic_offline_only", "network_write_packets": 0,
