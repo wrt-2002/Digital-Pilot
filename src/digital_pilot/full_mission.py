@@ -881,6 +881,7 @@ class ClosedLoopMissionController:
         dt_s: float,
         *,
         pitch_reference_deg: float | None = None,
+        roll_reference_deg: float | None = None,
     ) -> ControlOutput:
         if guidance.phase is not self._phase:
             self._phase = guidance.phase
@@ -898,12 +899,19 @@ class ClosedLoopMissionController:
         if not math.isfinite(resolved_pitch_reference):
             raise ValueError("Mission pitch reference must be finite")
         pitch_error = resolved_pitch_reference - _numeric(snapshot, "attitude.pitch_deg")
-        roll_error = guidance.target_roll_deg - _numeric(snapshot, "attitude.roll_deg")
+        resolved_roll_reference = (
+            guidance.target_roll_deg if roll_reference_deg is None else roll_reference_deg
+        )
+        if not math.isfinite(resolved_roll_reference):
+            raise ValueError("Mission roll reference must be finite")
+        roll_error = resolved_roll_reference - _numeric(snapshot, "attitude.roll_deg")
         heading_error = wrapped_heading_error(
             guidance.target_heading_deg, _numeric(snapshot, "navigation.heading_deg")
         )
         pitch = self.pitch.update(pitch_error, dt_s)
-        roll = self.roll.update(roll_error + heading_error * 0.15, dt_s)
+        roll = self.roll.update(
+            roll_error + (heading_error * 0.15 if roll_reference_deg is None else 0.0), dt_s
+        )
         # XPC CTRL yaw is positive for right rudder.  A C172 needs prompt right
         # rudder as full power is applied; waiting for heading error alone lets
         # the low-speed left-turning tendency build faster than this PID's
