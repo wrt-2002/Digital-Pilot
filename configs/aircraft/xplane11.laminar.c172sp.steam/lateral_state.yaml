@@ -1,5 +1,11 @@
 schema_version: "1.0"
 expected_aircraft_icao: C172
+# The second airspeed channel remains stale on this installed steam C172.
+# Opt-in replacement preserves the default package and pitch algorithm.
+binding_overrides:
+  - semantic_signal: airspeed.indicated_kt
+    dataref: sim/cockpit2/gauges/indicators/airspeed_kts_pilot
+    unit: kt
 # Optional GETD extension. P/Q/R DataRefs use deg/s, not UDP DATA rad/s.
 # Verify against the installed X-Plane 11 Resources/plugins/DataRefs.txt.
 bindings:

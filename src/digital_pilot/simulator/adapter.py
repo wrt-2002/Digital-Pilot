@@ -174,8 +174,20 @@ class AircraftPackage(BaseModel):
         if not isinstance(extension, dict) or extension.get("schema_version") != "1.0":
             raise ValueError("Invalid aircraft state extension")
         bindings = tuple(DataRefBinding.model_validate(row) for row in extension["bindings"])
+        replacements = tuple(
+            DataRefBinding.model_validate(row) for row in extension.get("binding_overrides", [])
+        )
+        existing = {row.semantic_signal: row for row in self.datarefs}
+        replacement_map = {row.semantic_signal: row for row in replacements}
+        if len(replacement_map) != len(replacements):
+            raise ValueError("Duplicate aircraft binding override")
+        for row in replacements:
+            if (row.semantic_signal not in existing
+                    or row.unit != existing[row.semantic_signal].unit):
+                raise ValueError("Binding override must name an existing signal with the same unit")
         updated = self.model_copy(update={
-            "datarefs": self.datarefs + bindings,
+            "datarefs": tuple(replacement_map.get(row.semantic_signal, row)
+                              for row in self.datarefs) + bindings,
             "units": {**self.units, **{row.semantic_signal: row.unit for row in bindings}},
             "limits": {**self.limits, "semantic_ranges": {
                 **self.limits.get("semantic_ranges", {}),

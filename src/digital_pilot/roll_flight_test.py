@@ -258,8 +258,9 @@ class RollFlightExperiment:
             self.mission.runway.threshold_lat_deg,
             self.mission.runway.threshold_lon_deg,
             self.config.altitude_ft * 0.3048,
-            0.0,
+            # XPC POSI wire order is pitch, roll (the old permit names are reversed).
             2.0,
+            0.0,
             self.mission.runway.true_heading_deg,
             1.0,
         )
@@ -275,8 +276,22 @@ class RollFlightExperiment:
             ("R", 0.0),
         ):
             await self.dref(f"sim/flightmodel/position/{name}", (value,))
-        await self.dref(PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(False))
+        # Initialize instrument filter history only while physics is frozen, as in
+        # the existing landing checkpoint setup. No state injection during measurement.
+        for name, value in (
+            ("sim/flightmodel/misc/h_ind", self.config.altitude_ft),
+            ("sim/flightmodel/misc/h_ind2", self.config.altitude_ft),
+            ("sim/flightmodel/position/vh_ind_fpm", 0.0),
+            ("sim/flightmodel/position/vh_ind_fpm2", 0.0),
+            ("sim/flightmodel/position/indicated_airspeed", self.config.airspeed_kt),
+            ("sim/flightmodel/position/indicated_airspeed2", self.config.airspeed_kt),
+        ):
+            await self.dref(name, (value,))
         await self.pause(False)
+        # Let avionics/engine filters converge at the frozen checkpoint before
+        # admitting actual physics samples to the airborne envelope checks.
+        await asyncio.sleep(3.0)
+        await self.dref(PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(False))
         await asyncio.sleep(0.5)
         current = await self.adapter.read_snapshot()
         self.event("airborne_setup", snapshot=current.model_dump(mode="json"))

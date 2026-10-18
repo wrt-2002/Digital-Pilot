@@ -15,6 +15,10 @@ def test_extension_is_opt_in_hashed_and_duplicate_safe() -> None:
     assert len(extended.datarefs) == len(original.datarefs) + 7
     assert original.content_hash != extended.content_hash
     assert not original.capabilities.get("lateral_state")
+    old_speed = next(b for b in original.datarefs if b.semantic_signal == "airspeed.indicated_kt")
+    new_speed = next(b for b in extended.datarefs if b.semantic_signal == "airspeed.indicated_kt")
+    assert old_speed.dataref.endswith("indicated_airspeed2")
+    assert new_speed.dataref.endswith("airspeed_kts_pilot")
     with pytest.raises(ValueError, match="Duplicate"):
         extended.with_state_extension(ROOT / "lateral_state.yaml")
 
