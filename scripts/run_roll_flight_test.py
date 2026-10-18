@@ -14,6 +14,7 @@ from digital_pilot.roll_flight_test import RollFlightExperiment, RollFlightTestC
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bounded X-Plane roll identification/validation")
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--run-id", help="New unique run ID; overrides the YAML run_id")
     parser.add_argument(
         "--authorization",
         type=Path,
@@ -23,9 +24,10 @@ def main() -> int:
     parser.add_argument("--roll-manifest", type=Path)
     parser.add_argument("--roll-calibration", type=Path)
     args = parser.parse_args()
-    config = RollFlightTestConfig.model_validate(
-        yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    )
+    values = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    if args.run_id:
+        values["run_id"] = args.run_id
+    config = RollFlightTestConfig.model_validate(values)
     manifest = HessRollManifest.load(args.roll_manifest) if args.roll_manifest else None
     calibration = None
     if args.roll_calibration:

@@ -1,7 +1,12 @@
 import pytest
 from test_roll_mission import airborne
 
-from digital_pilot.roll_flight_test import RollFlightTestConfig, excitation, verify_airborne
+from digital_pilot.roll_flight_test import (
+    RollFlightExperiment,
+    RollFlightTestConfig,
+    excitation,
+    verify_airborne,
+)
 
 
 def test_doublet_has_no_net_command_and_both_directions() -> None:
@@ -44,3 +49,13 @@ def test_experiment_rejects_large_targets_and_path_escape_run_id() -> None:
         RollFlightTestConfig(run_id="test", mode="validate", bank_targets_deg=(25,))
     with pytest.raises(ValueError):
         RollFlightTestConfig(run_id="../other", mode="identify")
+
+
+@pytest.mark.parametrize("mode", ["identify", "baseline"])
+def test_baseline_cannot_bypass_independent_calibration(tmp_path, mode) -> None:
+    from test_hess_roll import manifest
+
+    cfg = RollFlightTestConfig(run_id="test", mode=mode)
+    with pytest.raises(ValueError, match="original roll path"):
+        RollFlightExperiment(tmp_path, cfg, "test authorization", manifest(composition="direct"))
+    assert not (tmp_path / "test-results").exists()

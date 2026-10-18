@@ -132,6 +132,15 @@ class RollFlightExperiment:
     ) -> None:
         if not authorization_text.strip():
             raise PermissionError("An explicit user authorization record is required")
+        if config.mode != "validate" and (roll is not None or calibration is not None):
+            raise ValueError("Identification/baseline runs must use the original roll path")
+        if config.mode == "validate" and (
+            roll is None
+            or calibration is None
+            or roll.guidance.mode != "bank_hold"
+            or roll.execution.composition != "direct"
+        ):
+            raise ValueError("This validation runner requires calibrated direct bank_hold")
         self.root, self.config = root, config
         self.directory = root / "test-results/runs" / config.run_id
         if self.directory.exists():
