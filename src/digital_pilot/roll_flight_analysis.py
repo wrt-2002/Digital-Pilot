@@ -56,6 +56,16 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
     ias = [s["airspeed.indicated_kt"] for s in signals]
     states = {
         "samples": len(rows),
+        "maximum_sample_dt_s": max(weights),
+        "raw_target_tracking_rmse_deg": _rms(
+            [
+                r["target_bank_deg"] - s["attitude.roll_deg"]
+                for r, s in zip(rows, signals, strict=True)
+            ],
+            weights,
+        )
+        if all("target_bank_deg" in r for r in rows)
+        else None,
         "minimum_tas_kt": min(tas),
         "maximum_tas_kt": max(tas),
         "minimum_ias_kt": min(ias),
@@ -158,6 +168,10 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
     lateral = [
         r["output"]["metadata"]["hess_roll"] for r in rows if "hess_roll" in r["output"]["metadata"]
     ]
+    if len(lateral) == len(rows):
+        states["shaped_reference_tracking_rmse_deg"] = _rms(
+            [r["reference_deg"] - r["actual_deg"] for r in lateral], weights
+        )
     advanced = sum(r.get("core_advanced_s", 0) for r in lateral)
     force_fraction = (
         sum(r.get("force_limit_duration_s", 0) for r in lateral) / advanced if advanced else 0
@@ -174,9 +188,13 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
     }
     checks.update(
         force_limit_fraction=force_fraction <= ROLL_ACCEPTANCE["force_limit_fraction"],
-        maximum_continuous_force_limit_s=continuous <= 0.5,
+        # Fixed 0.02 s accumulation can represent exactly 0.5 as 0.5000000000000001.
+        maximum_continuous_force_limit_s=(
+            continuous <= ROLL_ACCEPTANCE["maximum_continuous_force_limit_s"] + 1e-9
+        ),
         all_bank_steps=all(s["passed"] for s in steps),
         completed=completed,
+        authority_released=report["authority_state"] == "RELEASED",
         control_readback=states["roll_readback_max_error"] <= 0.03,
         hess_roll_active=(
             config["mode"] != "validate"

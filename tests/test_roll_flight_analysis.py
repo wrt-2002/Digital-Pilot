@@ -89,3 +89,17 @@ def test_final_five_seconds_cannot_hide_error_in_last_two(tmp_path) -> None:
     result = analyze_experiment(tmp_path)
     assert not result["steps"][0]["passed"]
     assert result["steps"][0]["tail_bank_mae_deg"] > 0.5
+
+
+@pytest.mark.parametrize("duration,passed", [(0.5000000000000001, True), (0.52, False)])
+def test_force_limit_duration_only_tolerates_roundoff(tmp_path, duration, passed) -> None:
+    rows = evidence(tmp_path)
+    for row in rows:
+        bank = row["snapshot"]["signals"]["attitude.roll_deg"]
+        row["output"]["metadata"]["hess_roll"] = {
+            "reference_deg": bank,
+            "actual_deg": bank,
+            "maximum_continuous_force_limit_s": duration,
+        }
+    (tmp_path / "samples.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    assert analyze_experiment(tmp_path)["checks"]["maximum_continuous_force_limit_s"] is passed
