@@ -1,0 +1,17 @@
+schema_version: "1.0"
+# Optional GETD extension. P/Q/R DataRefs use deg/s, not UDP DATA rad/s.
+# Verify against the installed X-Plane 11 Resources/plugins/DataRefs.txt.
+bindings:
+  - {semantic_signal: rates.roll_deg_s, dataref: sim/flightmodel/position/P, unit: deg/s}
+  - {semantic_signal: rates.pitch_deg_s, dataref: sim/flightmodel/position/Q, unit: deg/s}
+  - {semantic_signal: rates.yaw_deg_s, dataref: sim/flightmodel/position/R, unit: deg/s}
+  - {semantic_signal: aero.sideslip_deg, dataref: sim/flightmodel/position/beta, unit: deg}
+  - {semantic_signal: navigation.track_true_deg, dataref: sim/flightmodel/position/hpath, unit: deg_true}
+  - {semantic_signal: navigation.heading_true_deg, dataref: sim/flightmodel/position/psi, unit: deg_true}
+semantic_ranges:
+  rates.roll_deg_s: [-360, 360]
+  rates.pitch_deg_s: [-360, 360]
+  rates.yaw_deg_s: [-360, 360]
+  aero.sideslip_deg: [-180, 180]
+  navigation.track_true_deg: [-360, 360]
+  navigation.heading_true_deg: [-360, 360]

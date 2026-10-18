@@ -167,6 +167,28 @@ class AircraftPackage(BaseModel):
             if signal not in semantic_ids:
                 raise ValueError(f"Unknown verification signal for {control}: {signal}")
 
+    def with_state_extension(self, path: Path) -> AircraftPackage:
+        """Opt in to extra read-only signals without changing the legacy package."""
+        material = path.read_text(encoding="utf-8")
+        extension = yaml.safe_load(material)
+        if not isinstance(extension, dict) or extension.get("schema_version") != "1.0":
+            raise ValueError("Invalid aircraft state extension")
+        bindings = tuple(DataRefBinding.model_validate(row) for row in extension["bindings"])
+        updated = self.model_copy(update={
+            "datarefs": self.datarefs + bindings,
+            "units": {**self.units, **{row.semantic_signal: row.unit for row in bindings}},
+            "limits": {**self.limits, "semantic_ranges": {
+                **self.limits.get("semantic_ranges", {}),
+                **extension.get("semantic_ranges", {}),
+            }},
+            "capabilities": {**self.capabilities, "lateral_state": True},
+            "content_hash": hashlib.sha256(
+                (self.content_hash + material).encode("utf-8")
+            ).hexdigest(),
+        })
+        updated._validate_contract()
+        return updated
+
 
 class AircraftAdapter:
     def __init__(self, package: AircraftPackage, gateway: StateGateway | None = None) -> None:
