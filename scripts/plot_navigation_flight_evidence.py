@@ -60,7 +60,7 @@ def main() -> None:
     axes[2].set_xlabel("Time after navigation activation (simulator seconds)")
     for ax in axes:
         ax.grid(alpha=0.2)
-        for previous, current in zip(rows, rows[1:]):
+        for previous, current in zip(rows, rows[1:], strict=False):
             if current["navigation"]["segment_index"] != previous["navigation"]["segment_index"]:
                 ax.axvline(current["test_time_s"], color="#94a3b8", linewidth=0.7)
     fig.suptitle(
@@ -91,8 +91,8 @@ def main() -> None:
             for r in rows
         ]
         fig, ax = plt.subplots(figsize=(9, 9), layout="constrained")
-        ax.plot(*zip(*route), "o--", label="Fixed route", color="#334155")
-        ax.plot(*zip(*actual), label="Actual ground track", color="#0369a1")
+        ax.plot(*zip(*route, strict=True), "o--", label="Fixed route", color="#334155")
+        ax.plot(*zip(*actual, strict=True), label="Actual ground track", color="#0369a1")
         for i, point in enumerate(route):
             ax.annotate(f"  WP{i}", point)
         ax.set(
