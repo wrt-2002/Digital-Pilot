@@ -157,6 +157,7 @@ class RollFlightExperiment:
                 "Closed-loop validation requires matching independent calibration"
             )
         self.roll_channel = self.controller.roll_channel
+        self.calibration = calibration
         self.controller.roll_channel = None  # Warm-up uses the unchanged pitch/legacy controller.
         self.authorization_text = authorization_text
         self.events_path = self.directory / "events.jsonl"
@@ -332,6 +333,9 @@ class RollFlightExperiment:
                     "aircraft_package_hash": self.package.content_hash,
                     "aircraft_file_sha256": sha256_file(get_settings().c172sp_acf_path),
                     "acceptance_criteria": ROLL_ACCEPTANCE,
+                    "roll_calibration": self.calibration.model_dump(mode="json")
+                    if self.calibration
+                    else None,
                 },
                 indent=2,
             ),
@@ -342,6 +346,7 @@ class RollFlightExperiment:
             start = number(snapshot, "simulator.time_s")
             previous_time = start - cfg.sample_period_s
             wall_start = time.monotonic()
+            previous_timing: dict[str, float] = {}
             while True:
                 cycle_start = time.monotonic()
                 now = number(snapshot, "simulator.time_s")
@@ -354,6 +359,7 @@ class RollFlightExperiment:
                 if time.monotonic() - wall_start > 2 * (cfg.settle_s + cfg.test_s) + 20:
                     raise RuntimeError("Experiment wall-clock deadline exceeded")
                 if not 0 < dt <= 0.3:
+                    self.event("sample_gap", dt_s=dt, previous_cycle=previous_timing)
                     raise RuntimeError(f"Experiment sample continuity lost: {dt}")
                 verify_airborne(snapshot, cfg)
                 if self.previous_command is not None:
@@ -382,10 +388,14 @@ class RollFlightExperiment:
                     target_throttle=0.55,
                     source_rule_id="mission.cykf08.cruise",
                 )
+                compute_start = time.monotonic()
                 output = self.controller.compute(guidance, snapshot, dt)
+                compute_s = time.monotonic() - compute_start
                 if cfg.mode == "identify" and testing:
                     output = output.model_copy(update={"roll": excitation(t, cfg)})
+                write_start = time.monotonic()
                 readback = await self.write(output)
+                write_s = time.monotonic() - write_start
                 with self.control_path.open("a", encoding="utf-8") as stream:
                     stream.write(
                         json.dumps(
@@ -398,6 +408,8 @@ class RollFlightExperiment:
                                 "snapshot": snapshot.model_dump(mode="json"),
                                 "output": output.model_dump(mode="json"),
                                 "roll_readback": readback,
+                                "compute_wall_s": compute_s,
+                                "write_readback_wall_s": write_s,
                             },
                             ensure_ascii=False,
                         )
@@ -421,7 +433,14 @@ class RollFlightExperiment:
                 await asyncio.sleep(
                     max(0.0, cfg.sample_period_s - (time.monotonic() - cycle_start))
                 )
+                read_start = time.monotonic()
                 snapshot = await self.adapter.read_snapshot()
+                previous_timing = {
+                    "compute_s": compute_s,
+                    "write_readback_s": write_s,
+                    "read_s": time.monotonic() - read_start,
+                    "total_cycle_s": time.monotonic() - cycle_start,
+                }
             report["status"] = "COMPLETED_MEASUREMENTS"
         except Exception as exc:
             report["error"] = f"{type(exc).__name__}: {exc}"
