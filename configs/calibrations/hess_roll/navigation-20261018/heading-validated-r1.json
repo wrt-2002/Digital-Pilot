@@ -1,0 +1,12 @@
+{
+  "calibration_id": "XP11-C172-HEADING-20261018-VALIDATED-R1",
+  "aircraft_id": "xplane11.laminar.c172sp.steam",
+  "aircraft_package_hash": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+  "controller_hash": "22dc222089f6645d8b794afc9c00353c9a309b3dfbc5e8cd48af9337e2bd8ad1",
+  "evidence_path": "heading-validation.json",
+  "evidence_sha256": "fdb4714581786ba14c61c500cbd0360fc379f6bda72a3d647f7fb8699334ed43",
+  "aircraft_file_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+  "minimum_tas_kt": 88,
+  "maximum_tas_kt": 93,
+  "simulator_only": true
+}
