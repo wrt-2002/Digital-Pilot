@@ -11,6 +11,8 @@ from digital_pilot.control.roll_validation import identify_roll_response
 from digital_pilot.provenance import sha256_file
 
 ROLL_ACCEPTANCE = {
+    "tail_window_s": 5.0,
+    "tail_bank_mae_deg": 0.5,
     "tail_mean_absolute_bank_bias_deg": 0.5,
     "tail_bank_rmse_deg": 1.0,
     "overshoot_deg": 2.0,
@@ -25,8 +27,12 @@ ROLL_ACCEPTANCE = {
 }
 
 
-def _rms(values: list[float]) -> float:
-    return math.sqrt(sum(v * v for v in values) / len(values))
+def _mean(values: list[float], weights: list[float]) -> float:
+    return sum(v * w for v, w in zip(values, weights, strict=True)) / sum(weights)
+
+
+def _rms(values: list[float], weights: list[float]) -> float:
+    return math.sqrt(_mean([v * v for v in values], weights))
 
 
 def analyze_experiment(directory: Path) -> dict[str, Any]:
@@ -37,6 +43,9 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
     rows = [row for row in rows if row["testing"]]
     if not rows:
         raise ValueError("No airborne test samples; setup/warm-up is not identification evidence")
+    weights = [float(r["sample_dt_s"]) for r in rows]
+    if any(not math.isfinite(dt) or not 0 < dt <= 0.3 for dt in weights):
+        raise ValueError("Invalid sample continuity")
     signals = [r["snapshot"]["signals"] for r in rows]
     if any(
         s["simulator.planepath_override"] != 0 or s["simulator.paused"] or s["airframe.on_ground"]
@@ -59,7 +68,7 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
             abs(s["altitude.msl_ft"] - config["altitude_ft"]) for s in signals
         ),
         "pitch_tracking_rmse_deg": _rms(
-            [r["output"]["metadata"]["tracking_error_deg"] for r in rows]
+            [r["output"]["metadata"]["tracking_error_deg"] for r in rows], weights
         ),
         "roll_readback_max_error": max(abs(r["roll_readback"] - r["output"]["roll"]) for r in rows),
     }
@@ -103,11 +112,12 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
         start = index * config["bank_hold_s"]
         stop = start + config["bank_hold_s"]
         segment = [r for r in rows if start <= r["test_time_s"] < stop]
-        tail = [r for r in segment if r["test_time_s"] >= stop - 2]
-        if not tail:
+        tail = [r for r in segment if r["test_time_s"] >= stop - ROLL_ACCEPTANCE["tail_window_s"]]
+        if not tail or tail[-1]["test_time_s"] < stop - 0.3:
             steps.append({"target_deg": target, "passed": False, "reason": "incomplete"})
             continue
         errors = [target - r["snapshot"]["signals"]["attitude.roll_deg"] for r in tail]
+        tail_weights = [r["sample_dt_s"] for r in tail]
         outside = [
             r["test_time_s"]
             for r in segment
@@ -128,8 +138,9 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
         )
         metrics = {
             "target_deg": target,
-            "tail_mean_absolute_bank_bias_deg": abs(sum(errors) / len(errors)),
-            "tail_bank_rmse_deg": _rms(errors),
+            "tail_mean_absolute_bank_bias_deg": abs(_mean(errors, tail_weights)),
+            "tail_bank_mae_deg": _mean([abs(e) for e in errors], tail_weights),
+            "tail_bank_rmse_deg": _rms(errors, tail_weights),
             "overshoot_deg": overshoot,
             "settling_time_s": settling,
         }
@@ -137,6 +148,7 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
             metrics[k] <= ROLL_ACCEPTANCE[k]
             for k in (
                 "tail_mean_absolute_bank_bias_deg",
+                "tail_bank_mae_deg",
                 "tail_bank_rmse_deg",
                 "overshoot_deg",
                 "settling_time_s",
@@ -165,6 +177,17 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
         maximum_continuous_force_limit_s=continuous <= 0.5,
         all_bank_steps=all(s["passed"] for s in steps),
         completed=completed,
+        control_readback=states["roll_readback_max_error"] <= 0.03,
+        hess_roll_active=(
+            config["mode"] != "validate"
+            or (
+                len(lateral) == len(rows)
+                and all(
+                    r.get("active") is True and r.get("composition") == "direct" for r in lateral
+                )
+                and advanced > 0
+            )
+        ),
     )
     result.update(
         steps=steps,

@@ -66,3 +66,26 @@ def test_frozen_state_is_not_flight_evidence(tmp_path) -> None:
     (tmp_path / "samples.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
     with pytest.raises(ValueError, match="Frozen"):
         analyze_experiment(tmp_path)
+
+
+def test_validation_cannot_pass_without_active_hess_channel(tmp_path) -> None:
+    rows = evidence(tmp_path)
+    report_path = tmp_path / "report.json"
+    report = json.loads(report_path.read_text())
+    report["config"]["mode"] = "validate"
+    report_path.write_text(json.dumps(report))
+    (tmp_path / "samples.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    result = analyze_experiment(tmp_path)
+    assert not result["accepted"]
+    assert not result["checks"]["hess_roll_active"]
+
+
+def test_final_five_seconds_cannot_hide_error_in_last_two(tmp_path) -> None:
+    rows = evidence(tmp_path)
+    for row in rows:
+        if 3 <= row["test_time_s"] < 6:
+            row["snapshot"]["signals"]["attitude.roll_deg"] = 1.5
+    (tmp_path / "samples.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    result = analyze_experiment(tmp_path)
+    assert not result["steps"][0]["passed"]
+    assert result["steps"][0]["tail_bank_mae_deg"] > 0.5
