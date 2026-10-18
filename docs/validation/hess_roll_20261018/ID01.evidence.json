@@ -1,0 +1,536 @@
+{
+  "report": {
+    "run_id": "HESS-ROLL-ID-20261018-01",
+    "status": "ABORTED",
+    "config": {
+      "run_id": "HESS-ROLL-ID-20261018-01",
+      "mode": "identify",
+      "altitude_ft": 4000.0,
+      "airspeed_kt": 90.0,
+      "settle_s": 20.0,
+      "test_s": 32.0,
+      "sample_period_s": 0.1,
+      "pulse_amplitude": 0.04,
+      "pulse_segment_s": 1.0,
+      "bank_targets_deg": [
+        0.0,
+        5.0,
+        0.0,
+        -5.0,
+        0.0,
+        10.0,
+        0.0,
+        -10.0
+      ],
+      "bank_hold_s": 8.0,
+      "maximum_bank_deg": 22.0,
+      "maximum_sideslip_deg": 10.0,
+      "maximum_altitude_error_ft": 250.0
+    },
+    "error": "RuntimeError: Experiment altitude error exceeded: 2026.241 > 250.000",
+    "control_writes": 0,
+    "cleanup_errors": [],
+    "authority_state": "RELEASED"
+  },
+  "configuration": {
+    "experiment": {
+      "run_id": "HESS-ROLL-ID-20261018-01",
+      "mode": "identify",
+      "altitude_ft": 4000.0,
+      "airspeed_kt": 90.0,
+      "settle_s": 20.0,
+      "test_s": 32.0,
+      "sample_period_s": 0.1,
+      "pulse_amplitude": 0.04,
+      "pulse_segment_s": 1.0,
+      "bank_targets_deg": [
+        0.0,
+        5.0,
+        0.0,
+        -5.0,
+        0.0,
+        10.0,
+        0.0,
+        -10.0
+      ],
+      "bank_hold_s": 8.0,
+      "maximum_bank_deg": 22.0,
+      "maximum_sideslip_deg": 10.0,
+      "maximum_altitude_error_ft": 250.0
+    },
+    "pitch_hash": "a3f15a4ed296983d17cd5540d3e74139075eec714b3ee268d368af94eea44819",
+    "roll_manifest": null,
+    "controller_hash": null,
+    "aircraft_package_hash": "8e309b58d99c15b40b6ccb219c089db3c3f68f4d81954c0d72ee8c803d428872",
+    "aircraft_file_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5"
+  },
+  "fingerprint": {
+    "run_id": "HESS-ROLL-ID-20261018-01",
+    "captured_at": "2026-10-18T09:19:11.928025Z",
+    "project_root": "C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot",
+    "git": {
+      "available": true,
+      "commit": "4af25f06259dfeeec189c5665630f04d37f16966",
+      "worktree_summary": "?? docs/reports/.hess_section23_20261018/\n?? \"docs/reports/2.3_\\345\\237\\272\\344\\272\\216Hess\\346\\250\\241\\345\\236\\213\\347\\232\\204\\346\\225\\260\\345\\255\\227\\344\\272\\272\\346\\223\\215\\347\\272\\265\\345\\273\\272\\346\\250\\241_\\344\\277\\256\\346\\224\\271\\346\\225\\210\\346\\236\\234\\344\\270\\216\\350\\201\\224\\350\\260\\203\\351\\252\\214\\350\\257\\201_5\\351\\241\\265\\347\\262\\276\\347\\256\\200\\347\\250\\277.docx\"\n?? \"docs/reports/2.3_\\345\\237\\272\\344\\272\\216Hess\\346\\250\\241\\345\\236\\213\\347\\232\\204\\346\\225\\260\\345\\255\\227\\344\\272\\272\\346\\223\\215\\347\\272\\265\\345\\273\\272\\346\\250\\241_\\347\\240\\224\\347\\251\\266\\350\\277\\233\\345\\261\\225\\350\\260\\203\\347\\240\\224\\346\\212\\245\\345\\221\\212_20261018_2.docx\"\n?? scripts/build_hess_effects_brief.py\n?? scripts/build_hess_section23_report.py\n?? scripts/revise_hess_run_dates.py\n?? scripts/revise_hess_section23_prose.py"
+    },
+    "python_version": "3.11.9",
+    "dependencies": [
+      "PyYAML==6.0.3",
+      "Pygments==2.21.0",
+      "annotated-types==0.8.0",
+      "colorama==0.4.6",
+      "coverage==7.15.4",
+      "digital-pilot==0.1.0",
+      "digital-pilot==0.1.0",
+      "iniconfig==2.3.0",
+      "librt==0.15.0",
+      "mypy==1.20.2",
+      "mypy_extensions==1.1.0",
+      "numpy==2.4.6",
+      "packaging==26.3",
+      "pathspec==1.1.1",
+      "pip==24.0",
+      "pluggy==1.6.0",
+      "pydantic==2.13.4",
+      "pydantic_core==2.46.4",
+      "pytest-asyncio==1.4.0",
+      "pytest-cov==7.1.0",
+      "pytest==8.4.2",
+      "ruff==0.16.4",
+      "setuptools==84.0.0",
+      "simpy==4.1.2",
+      "types-PyYAML==6.0.12.20260815",
+      "typing-inspection==0.4.4",
+      "typing_extensions==4.16.0",
+      "wheel==0.48.0"
+    ],
+    "source_sha256": "d5ba10686aade2eaab70e0fce9f6264c3a8621a5382cf023f97c791fed715cc9",
+    "configs_sha256": "aac0c9ffab3741d06c946f83f9d2387bb4dcaf5b4a90222072f7947965e1544f",
+    "sop_sha256": "db97bd31585eeed0318a82183ac770f60c57515c316a27b0af16b2aaa1871842",
+    "rules_sha256": "eada106e727e1ba9c2a537df01b03ce6e06a4a75f1b38827d1391fa98bf30bf5",
+    "control_sha256": "174abf962b6d2f3ba944aee350da49931abcbf7d05c875983365ce56ddc811b0",
+    "safety_sha256": "64049a23e4b5fd69c27dd758f73b4351cbb36a8d021977b84348055fb913ed40",
+    "xplane": {
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\X-Plane 11\\X-Plane.exe",
+      "exists": true,
+      "sha256": "e6022747235c7a70417cc6cb7b403d4e5187de7d04ea013f201d3c8c731c730f"
+    },
+    "xpc_plugin": {
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\X-Plane 11\\Resources\\plugins\\XPlaneConnect\\64\\win.xpl",
+      "exists": true,
+      "sha256": "9eee5014ba1701344ec4804df48bf74873c03ddd267b8e0d8a9ad2d004fdf6dd"
+    },
+    "aircraft_acf": {
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\X-Plane 11\\Aircraft\\Laminar Research\\Cessna 172SP\\Cessna_172SP.acf",
+      "exists": true,
+      "sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5"
+    },
+    "aircraft_id": "xplane11.laminar.c172sp.steam",
+    "aircraft_package_version": "1.0.0",
+    "test_mode": "roll_experiment",
+    "random_seed": 84,
+    "scene": {
+      "simulator_desktop_only": true,
+      "aircraft_id": "xplane11.laminar.c172sp.steam",
+      "airport_icao": "CYKF",
+      "runway_id": "08",
+      "checkpoint_id": "cykf.roll.identification.4000ft",
+      "scenario_id": "hess_roll_local_response",
+      "scenario_version": "1.0.0",
+      "weather_profile_id": "observed_calm",
+      "payload_profile_id": "unchanged_recorded",
+      "center_of_gravity_profile_id": "unchanged_recorded",
+      "failure_profile_id": "none",
+      "multiplayer_disabled": true,
+      "external_systems_disconnected": true,
+      "no_control_conflict": true,
+      "emergency_stop_ready": true,
+      "operator_monitoring": true,
+      "emergency_stop_method": "Create C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot\\test-results\\runs\\HESS-ROLL-ID-20261018-01\\STOP or interrupt runner"
+    },
+    "authorization_status": "not_granted"
+  },
+  "events": [
+    {
+      "event": "initial_state",
+      "utc": "2026-10-18T09:19:10.334227+00:00",
+      "snapshot": {
+        "timestamp": "2026-10-18T09:19:10.333226Z",
+        "sequence": 1,
+        "request_sequence": 1,
+        "simulator_time_s": 3379.694580078125,
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "aircraft_identity_token": "xplane11.laminar.c172sp.steam:C172",
+        "signals": {
+          "simulator.time_s": 3379.694580078125,
+          "simulator.paused": false,
+          "attitude.pitch_deg": 1.390173316001892,
+          "attitude.roll_deg": -0.15245991945266724,
+          "navigation.heading_deg": 74.49268341064453,
+          "airspeed.indicated_kt": 0.0,
+          "airspeed.true_kt": 0.00024470617251410096,
+          "velocity.local_x_mps": 2.6893232643487863e-05,
+          "velocity.local_y_mps": 4.398930832394399e-05,
+          "velocity.local_z_mps": -0.00011484518472570926,
+          "simulator.planepath_override": 0.0,
+          "altitude.msl_ft": 1058.2347412109375,
+          "altitude.agl_ft": 0.27474631943930716,
+          "vertical_speed.fpm": -0.001804895931854844,
+          "electrical.master": true,
+          "avionics.master": true,
+          "doors.cabin_open": false,
+          "ignition.key_position": 3.0,
+          "engine.throttle_ratio": 0.0,
+          "engine.mixture_ratio": 1.0,
+          "engine.fuel_pump": false,
+          "engine.oil_pressure_psi": 55.16242980957031,
+          "wing.flap_ratio": 0.0,
+          "fuel.total_lb": 152.22689443206323,
+          "fuel.selector_position": 4.0,
+          "lighting.beacon": true,
+          "lighting.strobe": true,
+          "lighting.landing": true,
+          "lighting.navigation": true,
+          "lighting.taxi": true,
+          "automation.autopilot_engaged": false,
+          "pilot_input.pitch": 0.0,
+          "pilot_input.roll": 0.0,
+          "pilot_input.yaw": 0.0,
+          "ground.speed_mps": 0.0001258877309737727,
+          "controls.parking_brake_ratio": 1.0,
+          "engine.running": true,
+          "engine.rpm": 610.4423217773438,
+          "airframe.on_ground": true,
+          "gear.nose_compression_m": 0.026358187198638916,
+          "gear.left_compression_m": 0.05467754602432251,
+          "gear.right_compression_m": 0.05492740869522095,
+          "controls.elevator_trim_ratio": 0.07000000029802322,
+          "instruments.barometer_inhg": 29.920000076293945,
+          "instruments.vacuum_inhg": 3.7921791076660156,
+          "controls.left_brake_ratio": 0.0,
+          "controls.right_brake_ratio": 0.0,
+          "weather.wind_speed_kt": 0.0,
+          "weather.wind_direction_deg": 0.0,
+          "weather.temperature_c": 23.79821014404297,
+          "weather.sea_level_pressure_inhg": 29.920000076293945,
+          "weather.visibility_m": 160934.40625,
+          "position.latitude_deg": 43.4580192565918,
+          "position.longitude_deg": -80.38948059082031,
+          "aircraft.icao": "C172",
+          "rates.roll_deg_s": -0.0018632904393598437,
+          "rates.pitch_deg_s": -0.0021678833290934563,
+          "rates.yaw_deg_s": 0.00045767356641590595,
+          "aero.sideslip_deg": 0.005960786249488592,
+          "navigation.track_true_deg": 13.010004043579102,
+          "navigation.heading_true_deg": 64.98770141601562
+        },
+        "source": "xpc",
+        "stale_signals": []
+      }
+    },
+    {
+      "event": "authorization",
+      "utc": "2026-10-18T09:19:10.334227+00:00",
+      "authorization": {
+        "run_id": "HESS-ROLL-ID-20261018-01",
+        "basis": "standing_instruction",
+        "received_at": "2026-10-18T09:19:10.334227Z",
+        "allowed_stages": [
+          "G12",
+          "G13",
+          "G14"
+        ],
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "scene": {
+          "simulator_desktop_only": true,
+          "aircraft_id": "xplane11.laminar.c172sp.steam",
+          "airport_icao": "CYKF",
+          "runway_id": "08",
+          "checkpoint_id": "cykf.roll.identification.4000ft",
+          "scenario_id": "hess_roll_local_response",
+          "scenario_version": "1.0.0",
+          "weather_profile_id": "observed_calm",
+          "payload_profile_id": "unchanged_recorded",
+          "center_of_gravity_profile_id": "unchanged_recorded",
+          "failure_profile_id": "none",
+          "multiplayer_disabled": true,
+          "external_systems_disconnected": true,
+          "no_control_conflict": true,
+          "emergency_stop_ready": true,
+          "operator_monitoring": true,
+          "emergency_stop_method": "Create C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot\\test-results\\runs\\HESS-ROLL-ID-20261018-01\\STOP or interrupt runner"
+        },
+        "exact_text": null,
+        "standing_instruction": "请继续在已打开的 X-Plane 中进行滚转响应辨识和独立标定，再开展空中闭环验证，保留现有俯仰功能，并继续分步提交，提交信息使用中文。\n",
+        "operator": "project_operator"
+      }
+    },
+    {
+      "event": "pause_verified",
+      "utc": "2026-10-18T09:19:12.004874+00:00",
+      "paused": true
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.005875+00:00",
+      "dataref": "sim/operation/override/override_planepath",
+      "values": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.005875+00:00",
+      "dataref": "sim/cockpit2/controls/parking_brake_ratio",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.006874+00:00",
+      "dataref": "sim/cockpit2/controls/flap_ratio",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.006874+00:00",
+      "dataref": "sim/cockpit2/engine/actuators/throttle_ratio",
+      "values": [
+        0.55
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.007875+00:00",
+      "dataref": "sim/flightmodel/position/local_vx",
+      "values": [
+        41.96987999960648
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.007875+00:00",
+      "dataref": "sim/flightmodel/position/local_vy",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.008877+00:00",
+      "dataref": "sim/flightmodel/position/local_vz",
+      "values": [
+        -19.550426400675565
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.008877+00:00",
+      "dataref": "sim/flightmodel/position/P",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.009875+00:00",
+      "dataref": "sim/flightmodel/position/Q",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.009875+00:00",
+      "dataref": "sim/flightmodel/position/R",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-10-18T09:19:12.009875+00:00",
+      "dataref": "sim/operation/override/override_planepath",
+      "values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "event": "pause_verified",
+      "utc": "2026-10-18T09:19:12.071586+00:00",
+      "paused": false
+    },
+    {
+      "event": "airborne_setup",
+      "utc": "2026-10-18T09:19:12.578492+00:00",
+      "snapshot": {
+        "timestamp": "2026-10-18T09:19:12.578492Z",
+        "sequence": 6,
+        "request_sequence": 6,
+        "simulator_time_s": 3381.86474609375,
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "aircraft_identity_token": "xplane11.laminar.c172sp.steam:C172",
+        "signals": {
+          "simulator.time_s": 3381.86474609375,
+          "simulator.paused": false,
+          "attitude.pitch_deg": 1.3456364870071411,
+          "attitude.roll_deg": 2.3953192234039307,
+          "navigation.heading_deg": 74.38921356201172,
+          "airspeed.indicated_kt": 0.0,
+          "airspeed.true_kt": 89.04309942005928,
+          "velocity.local_x_mps": 41.596988677978516,
+          "velocity.local_y_mps": -0.4346216917037964,
+          "velocity.local_z_mps": -19.179414749145508,
+          "simulator.planepath_override": 0.0,
+          "altitude.msl_ft": 1973.75927734375,
+          "altitude.agl_ft": 2940.8981042779346,
+          "vertical_speed.fpm": -35.585079193115234,
+          "electrical.master": true,
+          "avionics.master": true,
+          "doors.cabin_open": false,
+          "ignition.key_position": 3.0,
+          "engine.throttle_ratio": 0.550000011920929,
+          "engine.mixture_ratio": 1.0,
+          "engine.fuel_pump": false,
+          "engine.oil_pressure_psi": 59.11369323730469,
+          "wing.flap_ratio": 0.0,
+          "fuel.total_lb": 152.21278250594867,
+          "fuel.selector_position": 4.0,
+          "lighting.beacon": true,
+          "lighting.strobe": true,
+          "lighting.landing": true,
+          "lighting.navigation": true,
+          "lighting.taxi": true,
+          "automation.autopilot_engaged": false,
+          "pilot_input.pitch": 0.0,
+          "pilot_input.roll": 0.0,
+          "pilot_input.yaw": 0.0,
+          "ground.speed_mps": 45.80773162841797,
+          "controls.parking_brake_ratio": 0.0,
+          "engine.running": true,
+          "engine.rpm": 1215.724609375,
+          "airframe.on_ground": false,
+          "gear.nose_compression_m": 0.0,
+          "gear.left_compression_m": 0.0,
+          "gear.right_compression_m": 0.0,
+          "controls.elevator_trim_ratio": 0.07000000029802322,
+          "instruments.barometer_inhg": 29.920000076293945,
+          "instruments.vacuum_inhg": 3.949249505996704,
+          "controls.left_brake_ratio": 0.0,
+          "controls.right_brake_ratio": 0.0,
+          "weather.wind_speed_kt": 0.0,
+          "weather.wind_direction_deg": 0.0,
+          "weather.temperature_c": 17.461328506469727,
+          "weather.sea_level_pressure_inhg": 29.920000076293945,
+          "weather.visibility_m": 160934.40625,
+          "position.latitude_deg": 43.458030700683594,
+          "position.longitude_deg": -80.38945007324219,
+          "aircraft.icao": "C172",
+          "rates.roll_deg_s": 0.449206680059433,
+          "rates.pitch_deg_s": 1.0180968046188354,
+          "rates.yaw_deg_s": -0.02763587050139904,
+          "aero.sideslip_deg": -0.4410352110862732,
+          "navigation.track_true_deg": 64.97750854492188,
+          "navigation.heading_true_deg": 64.88423156738281
+        },
+        "source": "xpc",
+        "stale_signals": []
+      }
+    },
+    {
+      "event": "abort",
+      "utc": "2026-10-18T09:19:12.579492+00:00",
+      "error": "RuntimeError: Experiment altitude error exceeded: 2026.241 > 250.000"
+    },
+    {
+      "event": "pause_verified",
+      "utc": "2026-10-18T09:19:12.643494+00:00",
+      "paused": true
+    },
+    {
+      "event": "finished",
+      "utc": "2026-10-18T09:19:12.644495+00:00",
+      "report": {
+        "run_id": "HESS-ROLL-ID-20261018-01",
+        "status": "ABORTED",
+        "config": {
+          "run_id": "HESS-ROLL-ID-20261018-01",
+          "mode": "identify",
+          "altitude_ft": 4000.0,
+          "airspeed_kt": 90.0,
+          "settle_s": 20.0,
+          "test_s": 32.0,
+          "sample_period_s": 0.1,
+          "pulse_amplitude": 0.04,
+          "pulse_segment_s": 1.0,
+          "bank_targets_deg": [
+            0.0,
+            5.0,
+            0.0,
+            -5.0,
+            0.0,
+            10.0,
+            0.0,
+            -10.0
+          ],
+          "bank_hold_s": 8.0,
+          "maximum_bank_deg": 22.0,
+          "maximum_sideslip_deg": 10.0,
+          "maximum_altitude_error_ft": 250.0
+        },
+        "error": "RuntimeError: Experiment altitude error exceeded: 2026.241 > 250.000",
+        "control_writes": 0,
+        "cleanup_errors": [],
+        "authority_state": "RELEASED"
+      }
+    }
+  ],
+  "analysis": {
+    "accepted": false,
+    "reason": "[Errno 2] No such file or directory: 'test-results\\\\runs\\\\HESS-ROLL-ID-20261018-01\\\\samples.jsonl'"
+  },
+  "samples_archive": "ID01.samples.jsonl.gz",
+  "samples_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "archive_sha256": "46b50c321b39e89a491b6727a01628c34245605a30beb3e7414c5e01cff90e6e"
+}
