@@ -83,6 +83,7 @@ class HessRollMapping(RollContract):
 
 
 class RollExecutionConfig(RollContract):
+    core_period_s: float = Field(default=0.02, gt=0, le=0.1)
     composition: Literal["shadow", "legacy", "direct", "blend"] = "shadow"
     blend_fraction: float = Field(default=0.15, gt=0, le=1)
     authority_ramp_s: float = Field(default=2, gt=0, le=30)

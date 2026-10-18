@@ -1,0 +1,41 @@
+# Experimental roll parameters; mapping must be independently identified.
+control_model_id: hess_roll
+version: 0.1.0-dev
+validation_status: experimental_uncalibrated
+parameters:
+  skill_level: 0.5
+  tau0_s: 0.12
+  tau1_s: 0.06
+  ke: 0.6
+  kedot: 0.15
+  sigma_mode: hard_switch
+  sigma_threshold: 10.0
+  sigma_beta: 8.0
+  k1: 0.12
+  t1_s: 0.1
+  k2_true: 0.2
+  t2_true_s: 0.35
+  alpha_m: 1.0
+  delta_t2_s: 0.0
+  internal_model_k: 2
+  neuromuscular_frequency_rad_s: 10.0
+  neuromuscular_damping: 0.707
+  remnant_rms_n: 0.006
+  remnant_bandwidth_hz: 1.5
+  remnant_seed: 84
+  error_rate_method: low_pass_filtered_derivative
+  error_rate_filter_cutoff_hz: 1.5
+  perceptual_error_deadband_deg: 0.1
+  perceptual_error_rate_deadband_deg_s: 0.2
+  yde_gain: 1.0
+  max_pilot_output_n: 3.0
+  controller_version: 0.1.0-dev
+  profile_id: roll-engineering
+  profile_version: 0.1.0
+mapping:
+  gain_ratio_per_n: null
+  sign: null
+guidance:
+  mode: heading_hold
+execution:
+  composition: shadow
