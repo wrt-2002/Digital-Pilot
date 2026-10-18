@@ -23,6 +23,11 @@ from digital_pilot.flight_control import (
     planepath_override_values,
 )
 from digital_pilot.full_mission import FullMissionConfig, MissionGuidance, MissionPhaseState
+from digital_pilot.navigation_flight import (
+    NAVIGATION_ACCEPTANCE,
+    NavigationScenario,
+    NavigationScenarioConfig,
+)
 from digital_pilot.provenance import (
     FlightSceneBaseline,
     FlightWriteAuthorization,
@@ -38,7 +43,8 @@ from digital_pilot.types import AircraftStateSnapshot, ControlOutput
 
 class RollFlightTestConfig(RollContract):
     run_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
-    mode: Literal["identify", "validate", "baseline"]
+    mode: Literal["identify", "validate", "baseline", "navigation"]
+    navigation: NavigationScenarioConfig | None = None
     altitude_ft: float = Field(default=4000, ge=3500, le=6000)
     airspeed_kt: float = Field(default=90, ge=75, le=105)
     settle_s: float = Field(default=20, ge=10, le=60)
@@ -56,6 +62,18 @@ class RollFlightTestConfig(RollContract):
     def targets_in_envelope(self) -> RollFlightTestConfig:
         if not self.bank_targets_deg or any(abs(v) > 10 for v in self.bank_targets_deg):
             raise ValueError("Initial live validation targets must stay within +/-10 degrees")
+        if (self.mode == "navigation") != (self.navigation is not None):
+            raise ValueError("Navigation scenario is required only for navigation mode")
+        if (
+            self.navigation is not None
+            and self.navigation.kind == "heading_hold"
+            and abs(
+                self.test_s
+                - len(self.navigation.heading_offsets_deg) * self.navigation.heading_hold_s
+            )
+            > 1e-9
+        ):
+            raise ValueError("Heading trial duration must cover every complete target segment")
         return self
 
 
@@ -132,15 +150,18 @@ class RollFlightExperiment:
     ) -> None:
         if not authorization_text.strip():
             raise PermissionError("An explicit user authorization record is required")
-        if config.mode != "validate" and (roll is not None or calibration is not None):
+        if config.mode not in {"validate", "navigation"} and (
+            roll is not None or calibration is not None
+        ):
             raise ValueError("Identification/baseline runs must use the original roll path")
-        if config.mode == "validate" and (
+        expected_mode = config.navigation.kind if config.navigation else "bank_hold"
+        if config.mode in {"validate", "navigation"} and (
             roll is None
             or calibration is None
-            or roll.guidance.mode != "bank_hold"
+            or roll.guidance.mode != expected_mode
             or roll.execution.composition != "direct"
         ):
-            raise ValueError("This validation runner requires calibrated direct bank_hold")
+            raise ValueError("Validation requires calibrated direct control matching the scenario")
         self.root, self.config = root, config
         self.directory = root / "test-results/runs" / config.run_id
         if self.directory.exists():
@@ -159,7 +180,7 @@ class RollFlightExperiment:
         self.controller = build_controller(
             root, self.mission, self.package, config, roll, calibration
         )
-        if config.mode == "validate" and (
+        if config.mode in {"validate", "navigation"} and (
             roll is None or calibration is None or not self.controller.live_write_ready
         ):
             raise PermissionError(
@@ -173,6 +194,7 @@ class RollFlightExperiment:
         self.control_path = self.directory / "samples.jsonl"
         self.previous_command: ControlOutput | None = None
         self.writes = 0
+        self.navigation = NavigationScenario(config.navigation) if config.navigation else None
 
     def event(self, kind: str, **fields: Any) -> None:
         with self.events_path.open("a", encoding="utf-8") as stream:
@@ -265,6 +287,11 @@ class RollFlightExperiment:
         await self.dref("sim/cockpit2/controls/parking_brake_ratio", (0.0,))
         await self.dref("sim/cockpit2/controls/flap_ratio", (0.0,))
         await self.dref("sim/cockpit2/engine/actuators/throttle_ratio", (0.55,))
+        true_heading = (
+            self.config.navigation.initial_true_heading_deg
+            if self.config.navigation
+            else self.mission.runway.true_heading_deg
+        )
         position = (
             self.mission.runway.threshold_lat_deg,
             self.mission.runway.threshold_lon_deg,
@@ -272,11 +299,11 @@ class RollFlightExperiment:
             # XPC POSI wire order is pitch, roll (the old permit names are reversed).
             2.0,
             0.0,
-            self.mission.runway.true_heading_deg,
+            true_heading,
             1.0,
         )
         await self.gateway.write_position(self.authority.issue_position_permit(position), position)
-        heading = math.radians(self.mission.runway.true_heading_deg)
+        heading = math.radians(true_heading)
         speed = self.config.airspeed_kt * 0.5144444444
         for name, value in (
             ("local_vx", speed * math.sin(heading)),
@@ -342,6 +369,9 @@ class RollFlightExperiment:
                     "aircraft_package_hash": self.package.content_hash,
                     "aircraft_file_sha256": sha256_file(get_settings().c172sp_acf_path),
                     "acceptance_criteria": ROLL_ACCEPTANCE,
+                    "navigation_acceptance_criteria": NAVIGATION_ACCEPTANCE
+                    if self.navigation
+                    else None,
                     "roll_calibration": self.calibration.model_dump(mode="json")
                     if self.calibration
                     else None,
@@ -397,9 +427,21 @@ class RollFlightExperiment:
                     target_throttle=0.55,
                     source_rule_id="mission.cykf08.cruise",
                 )
+                intent = None
+                navigation_trace = None
+                if testing and self.navigation:
+                    intent, navigation_trace = self.navigation.step(snapshot, t)
+                    if abs(navigation_trace.get("cross_track_m", 0)) > 150:
+                        raise RuntimeError("Navigation cross-track exceeded 150 m")
                 compute_start = time.monotonic()
-                output = self.controller.compute(guidance, snapshot, dt)
+                output = self.controller.compute(guidance, snapshot, dt, lateral_intent=intent)
                 compute_s = time.monotonic() - compute_start
+                if (
+                    testing
+                    and self.navigation
+                    and abs(output.metadata["hess_roll"]["reference_deg"]) > 10
+                ):
+                    raise RuntimeError("Navigation reference exceeded verified +/-10 degree bank")
                 if cfg.mode == "identify" and testing:
                     output = output.model_copy(update={"roll": excitation(t, cfg)})
                 write_start = time.monotonic()
@@ -419,6 +461,7 @@ class RollFlightExperiment:
                                 "roll_readback": readback,
                                 "compute_wall_s": compute_s,
                                 "write_readback_wall_s": write_s,
+                                "navigation": navigation_trace,
                             },
                             ensure_ascii=False,
                         )
@@ -434,6 +477,7 @@ class RollFlightExperiment:
                                 "bank": number(snapshot, "attitude.roll_deg"),
                                 "ias": number(snapshot, "airspeed.indicated_kt"),
                                 "altitude": number(snapshot, "altitude.msl_ft"),
+                                "navigation": navigation_trace,
                             }
                         ),
                         flush=True,

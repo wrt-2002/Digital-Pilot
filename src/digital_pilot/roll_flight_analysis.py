@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from digital_pilot.control.roll_validation import identify_roll_response
+from digital_pilot.navigation_flight_analysis import analyze_navigation
 from digital_pilot.provenance import sha256_file
 
 ROLL_ACCEPTANCE = {
@@ -94,6 +95,8 @@ def analyze_experiment(directory: Path) -> dict[str, Any]:
         "criteria": ROLL_ACCEPTANCE,
     }
     completed = report["status"] == "COMPLETED_MEASUREMENTS" and not report["cleanup_errors"]
+    if config["mode"] == "navigation":
+        return analyze_navigation(rows, config, result)
     if config["mode"] == "identify":
         fit = identify_roll_response(
             [

@@ -76,6 +76,7 @@ class MissionRollChannel:
 
     def prepare(
         self, guidance: MissionGuidance, snapshot: AircraftStateSnapshot, dt_s: float,
+        *, intent: LateralIntent | None = None,
     ) -> float | None:
         cfg = self.manifest
         enabled = guidance.phase.value in cfg.execution.enabled_phases
@@ -96,7 +97,9 @@ class MissionRollChannel:
             self.calibration.minimum_tas_kt <= tas <= self.calibration.maximum_tas_kt
         ):
             raise ValueError("Roll calibration airspeed range exceeded")
-        intent = self._intent(guidance)
+        if intent is not None and intent.mode != cfg.guidance.mode:
+            raise ValueError("Explicit lateral intent must match the calibrated guidance mode")
+        intent = intent if intent is not None else self._intent(guidance)
         self.reference = self.guide.step(
             intent, snapshot, dt_s, approach=guidance.phase.value == "APPROACH"
         )

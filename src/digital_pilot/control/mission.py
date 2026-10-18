@@ -12,7 +12,7 @@ from digital_pilot.control.hess_config import (
     HessPitchMapping,
 )
 from digital_pilot.control.models import BaseControlModel
-from digital_pilot.control.roll_config import HessRollManifest, RollCalibration
+from digital_pilot.control.roll_config import HessRollManifest, LateralIntent, RollCalibration
 from digital_pilot.control.roll_mission import MissionRollChannel
 from digital_pilot.full_mission import (
     ClosedLoopMissionController,
@@ -186,6 +186,8 @@ class HessMissionController:
         guidance: MissionGuidance,
         snapshot: AircraftStateSnapshot,
         dt_s: float,
+        *,
+        lateral_intent: LateralIntent | None = None,
     ) -> ControlOutput:
         # Perception and SOP/production selection are part of the actual control path:
         # if required QN-ACTR evidence is absent, evaluate() fails before Hess can write.
@@ -235,7 +237,7 @@ class HessMissionController:
             }
         )
         roll_reference = (
-            self.roll_channel.prepare(guidance, snapshot, dt_s)
+            self.roll_channel.prepare(guidance, snapshot, dt_s, intent=lateral_intent)
             if self.roll_channel is not None else None
         )
         legacy_output = self.legacy.compute(
