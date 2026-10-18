@@ -1,0 +1,22 @@
+run_id: HESS-ROLL-CL-20261018-01
+mode: validate
+altitude_ft: 4000.0
+airspeed_kt: 90.0
+settle_s: 30.0
+test_s: 64.0
+sample_period_s: 0.1
+pulse_amplitude: 0.04
+pulse_segment_s: 1.0
+bank_targets_deg:
+- 0.0
+- 5.0
+- 0.0
+- -5.0
+- 0.0
+- 10.0
+- 0.0
+- -10.0
+bank_hold_s: 8.0
+maximum_bank_deg: 22.0
+maximum_sideslip_deg: 10.0
+maximum_altitude_error_ft: 250.0

@@ -128,7 +128,9 @@ class RollCalibration(RollContract):
 class HessRollManifest(RollContract):
     control_model_id: Literal["hess_roll"] = "hess_roll"
     version: Literal["0.1.0-dev"] = "0.1.0-dev"
-    validation_status: Literal["experimental_uncalibrated"] = "experimental_uncalibrated"
+    validation_status: Literal["experimental_uncalibrated", "simulator_identified_local"] = (
+        "experimental_uncalibrated"
+    )
     parameters: HessParameters
     mapping: HessRollMapping = Field(default_factory=HessRollMapping)
     guidance: LateralGuidanceConfig = Field(default_factory=LateralGuidanceConfig)
