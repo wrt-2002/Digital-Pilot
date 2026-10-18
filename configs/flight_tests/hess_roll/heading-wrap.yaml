@@ -1,0 +1,36 @@
+run_id: NAV-HEADING-WRAP-20261018-01
+mode: navigation
+navigation:
+  kind: heading_hold
+  initial_true_heading_deg: 350
+  heading_offsets_deg:
+  - 15.0
+  - 0.0
+  - -15.0
+  - 0.0
+  heading_hold_s: 35.0
+  initial_cross_track_m: 75.0
+  leg_length_m: 1600.0
+  leg_turns_deg:
+  - 10.0
+  - -10.0
+altitude_ft: 4000.0
+airspeed_kt: 90.0
+settle_s: 30.0
+test_s: 140.0
+sample_period_s: 0.1
+pulse_amplitude: 0.04
+pulse_segment_s: 1.0
+bank_targets_deg:
+- 0.0
+- 5.0
+- 0.0
+- -5.0
+- 0.0
+- 10.0
+- 0.0
+- -10.0
+bank_hold_s: 8.0
+maximum_bank_deg: 22.0
+maximum_sideslip_deg: 10.0
+maximum_altitude_error_ft: 250.0
