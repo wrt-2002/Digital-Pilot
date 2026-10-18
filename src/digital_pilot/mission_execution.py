@@ -154,8 +154,15 @@ class FullMissionExecutor:
         self.snapshot_reader = snapshot_reader
         self.audit = audit
         self.sample_period_s = 1.0 / sample_hz
-        self.machine = FullMissionStateMachine(config)
         self.controller = controller or ClosedLoopMissionController(config)
+        lateral = (
+            self.controller.roll_channel if isinstance(self.controller, HessMissionController)
+            else None
+        )
+        self.machine = FullMissionStateMachine(config, passed_waypoint_capture=bool(
+            lateral is not None and lateral.manifest.guidance.mode == "path_follow"
+            and lateral.manifest.execution.composition != "shadow"
+        ))
         self.cognition = CognitiveMissionCoordinator()
         self.control_writes = 0
         self.discrete_writes = 0

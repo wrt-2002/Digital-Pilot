@@ -81,7 +81,9 @@ def _run_check(command: list[str]) -> dict[str, object]:
     }
 
 
-def run_dry_gate(run_id: str, config: FullMissionConfig) -> int:
+def run_dry_gate(
+    run_id: str, config: FullMissionConfig, controller: HessMissionController | None = None,
+) -> int:
     run = RUNS / run_id
     checks = [
         _run_check([sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
@@ -97,6 +99,9 @@ def run_dry_gate(run_id: str, config: FullMissionConfig) -> int:
                 "tests/test_roll_mission.py",
                 "tests/test_hess_roll.py",
                 "tests/test_lateral_guidance.py",
+                "tests/test_roll_validation.py",
+                "tests/test_roll_route.py",
+                "tests/test_roll_metrics.py",
                 "-q",
             ]
         ),
@@ -114,6 +119,14 @@ def run_dry_gate(run_id: str, config: FullMissionConfig) -> int:
             "version": config.version,
             "validation_status": config.validation_status,
         },
+        "roll_configuration": (
+            {"manifest": controller.roll_channel.manifest.model_dump(mode="json"),
+             "controller_hash": controller.roll_channel.configuration_hash,
+             "aircraft_package_hash": controller.roll_channel.package_hash,
+             "aircraft_file_sha256": controller.roll_channel.aircraft_file_hash,
+             "live_write_ready": controller.live_write_ready}
+            if controller is not None and controller.roll_channel is not None else None
+        ),
         "route": route,
         "checks": checks,
         "conclusion": (
@@ -691,8 +704,8 @@ def main() -> int:
     args = parser().parse_args()
     config = FullMissionConfig.load(args.config)
     if args.dry_run:
-        _build_controller(args, config)
-        return run_dry_gate(args.run_id, config)
+        controller = _build_controller(args, config)
+        return run_dry_gate(args.run_id, config, controller)
     try:
         return asyncio.run(execute_live(args, config))
     except KeyboardInterrupt:

@@ -10,8 +10,13 @@ from typing import Any
 from digital_pilot.control.hess_roll import HessRollControlModel, RollOutputComposer
 from digital_pilot.control.lateral_guidance import BankReference, LateralGuidance
 from digital_pilot.control.lateral_state import number, on_ground
-from digital_pilot.control.roll_config import HessRollManifest, LateralIntent, RollCalibration
-from digital_pilot.full_mission import MissionGuidance
+from digital_pilot.control.roll_config import (
+    GeoPoint,
+    HessRollManifest,
+    LateralIntent,
+    RollCalibration,
+)
+from digital_pilot.full_mission import FullMissionConfig, MissionGuidance
 from digital_pilot.types import AircraftStateSnapshot, ControlOutput
 
 
@@ -21,6 +26,7 @@ class MissionRollChannel:
         calibration: RollCalibration | None = None, live_approved: bool = False,
         aircraft_id: str, aircraft_package_hash: str | None = None,
         aircraft_file_hash: str | None = None,
+        mission_config: FullMissionConfig | None = None,
     ) -> None:
         self.manifest = manifest
         self.configuration_hash = hashlib.sha256(
@@ -31,6 +37,9 @@ class MissionRollChannel:
         self.aircraft_id = aircraft_id
         self.package_hash = aircraft_package_hash
         self.aircraft_file_hash = aircraft_file_hash
+        self.mission_config = mission_config
+        if manifest.guidance.mode == "path_follow" and mission_config is None:
+            raise ValueError("Path following requires the mission route")
         self.guide = LateralGuidance(manifest.guidance)
         self.hess = HessRollControlModel(manifest)
         self.composer = RollOutputComposer(manifest.execution)
@@ -81,15 +90,13 @@ class MissionRollChannel:
             self.trace = {"active": False, "reason": "phase_ground_or_agl"}
             return None
         tas = number(snapshot, "airspeed.true_kt")
+        if tas < cfg.guidance.minimum_tas_kt:
+            raise ValueError("True airspeed below roll operating range")
         if self.calibration is not None and not (
             self.calibration.minimum_tas_kt <= tas <= self.calibration.maximum_tas_kt
         ):
             raise ValueError("Roll calibration airspeed range exceeded")
-        mode = cfg.guidance.mode
-        intent = LateralIntent(
-            mode=mode, bank_deg=guidance.target_roll_deg,
-            heading_magnetic_deg=guidance.target_heading_deg,
-        )
+        intent = self._intent(guidance)
         self.reference = self.guide.step(
             intent, snapshot, dt_s, approach=guidance.phase.value == "APPROACH"
         )
@@ -97,9 +104,41 @@ class MissionRollChannel:
             self.reference.reference_deg, snapshot, dt_s
         )
         self.active = True
-        self.trace.update(active=True, guidance=asdict(self.reference))
+        self.trace.update(active=True, guidance=asdict(self.reference),
+                          requested_mode=cfg.guidance.mode,
+                          route_waypoint_id=guidance.route_waypoint_id,
+                          lateral_intent=intent.model_dump(mode="json"))
         # A shadow observation must leave legacy control exactly unchanged.
         return None if cfg.execution.composition == "shadow" else self.reference.reference_deg
+
+    def _intent(self, guidance: MissionGuidance) -> LateralIntent:
+        mode = self.manifest.guidance.mode
+        if mode == "path_follow":
+            # Takeoff/climb/cruise have no active route leg; use their explicit
+            # magnetic heading until the existing mission state machine selects one.
+            if guidance.route_waypoint_id is None:
+                return LateralIntent(mode="heading_hold",
+                                     heading_magnetic_deg=guidance.target_heading_deg)
+            config = self.mission_config
+            assert config is not None
+            waypoints = config.route.waypoints
+            index = next((i for i, point in enumerate(waypoints)
+                          if point.waypoint_id == guidance.route_waypoint_id), None)
+            if index is None:
+                raise ValueError("Unknown lateral route waypoint")
+            end = waypoints[index]
+            if index:
+                previous = waypoints[index - 1]
+                start = GeoPoint(latitude_deg=previous.latitude_deg,
+                                 longitude_deg=previous.longitude_deg)
+            else:
+                start = GeoPoint(latitude_deg=config.runway.threshold_lat_deg,
+                                 longitude_deg=config.runway.threshold_lon_deg)
+            return LateralIntent(mode=mode, leg_start=start, leg_end=GeoPoint(
+                latitude_deg=end.latitude_deg, longitude_deg=end.longitude_deg,
+            ))
+        return LateralIntent(mode=mode, bank_deg=guidance.target_roll_deg,
+                             heading_magnetic_deg=guidance.target_heading_deg)
 
     def finish(self, output: ControlOutput, dt_s: float) -> ControlOutput:
         composition = self.manifest.execution.composition

@@ -148,6 +148,7 @@ class HessMissionController:
                 roll_manifest, context_hash=context_hash, calibration=roll_calibration,
                 live_approved=roll_live_write_approved, aircraft_id=config.aircraft_id,
                 aircraft_package_hash=aircraft_package_hash, aircraft_file_hash=aircraft_file_hash,
+                mission_config=config,
             )
 
     def reset(self) -> None:

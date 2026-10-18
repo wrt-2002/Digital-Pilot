@@ -985,6 +985,7 @@ class FullMissionStateMachine:
         config: FullMissionConfig,
         *,
         approach_deviations_are_advisory: bool = False,
+        passed_waypoint_capture: bool = False,
     ) -> None:
         self.config = config
         self.phase = MissionPhaseState.COLD_DARK
@@ -997,6 +998,7 @@ class FullMissionStateMachine:
         self._approach_advisory_reported = False
         self._low_path_recovery_active = False
         self.approach_deviations_are_advisory = approach_deviations_are_advisory
+        self.passed_waypoint_capture = passed_waypoint_capture
 
     def reset(self) -> None:
         self.phase = MissionPhaseState.COLD_DARK
@@ -1276,7 +1278,27 @@ class FullMissionStateMachine:
             if waypoint.waypoint_id == "runway.threshold"
             else self.config.route_geometry.waypoint_capture_radius_m
         )
-        if distance <= capture:
+        passed = False
+        if self.passed_waypoint_capture and waypoint.waypoint_id != "runway.threshold":
+            if self.route_index:
+                previous = route.waypoints[self.route_index - 1]
+                start_n, start_e = self.config.runway.to_runway_frame(
+                    previous.latitude_deg, previous.longitude_deg
+                )
+            else:
+                start_n, start_e = 0.0, 0.0
+            end_n, end_e = self.config.runway.to_runway_frame(
+                waypoint.latitude_deg, waypoint.longitude_deg
+            )
+            now_n, now_e = self._runway_position(snapshot)
+            dn, de = end_n - start_n, end_e - start_e
+            length = math.hypot(dn, de)
+            if length >= 1:
+                along = ((now_n - start_n) * dn + (now_e - start_e) * de) / length
+                cross = ((now_e - start_e) * dn - (now_n - start_n) * de) / length
+                # Only a narrow, bounded overshoot corridor may capture a missed fix.
+                passed = length <= along <= length + 2 * capture and abs(cross) <= capture
+        if distance <= capture or passed:
             self.route_index += 1
 
     def _distance_to(self, snapshot: AircraftStateSnapshot, waypoint: MissionWaypoint) -> float:
