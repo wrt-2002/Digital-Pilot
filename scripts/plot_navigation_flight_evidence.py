@@ -90,7 +90,7 @@ def main() -> None:
             )
             for r in rows
         ]
-        fig, ax = plt.subplots(figsize=(9, 9), layout="constrained")
+        fig, ax = plt.subplots(figsize=(5, 9), layout="constrained")
         ax.plot(*zip(*route, strict=True), "o--", label="Fixed route", color="#334155")
         ax.plot(*zip(*actual, strict=True), label="Actual ground track", color="#0369a1")
         for i, point in enumerate(route):
@@ -99,10 +99,10 @@ def main() -> None:
             xlabel="East (m)",
             ylabel="North (m)",
             aspect="equal",
-            title=evidence["report"]["run_id"] + " / true-north route",
+            title=evidence["report"]["run_id"] + "\nTrue-north route",
         )
         ax.grid(alpha=0.2)
-        ax.legend()
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.10))
         fig.savefig(args.output.with_name(args.output.stem + "-route.png"), dpi=160)
         plt.close(fig)
 
