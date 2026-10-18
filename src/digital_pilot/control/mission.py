@@ -189,6 +189,8 @@ class HessMissionController:
         *,
         lateral_intent: LateralIntent | None = None,
     ) -> ControlOutput:
+        if lateral_intent is not None and self.roll_channel is None:
+            raise ValueError("Explicit lateral intent requires an enabled roll channel")
         # Perception and SOP/production selection are part of the actual control path:
         # if required QN-ACTR evidence is absent, evaluate() fails before Hess can write.
         trace = self.cognition.evaluate(snapshot, guidance)

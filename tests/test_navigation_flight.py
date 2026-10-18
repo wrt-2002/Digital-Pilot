@@ -120,3 +120,13 @@ def test_navigation_manifests_keep_verified_inner_loop_and_pitch_outputs():
         )
         assert (old.pitch, old.yaw, old.throttle) == (new.pitch, new.yaw, new.throttle)
         assert old.metadata["hess_state"] == new.metadata["hess_state"]
+
+
+def test_navigation_intent_without_roll_channel_is_not_silently_ignored():
+    with pytest.raises(ValueError, match="enabled roll channel"):
+        _hess_mission_controller().compute(
+            guidance(),
+            airborne(1),
+            0.1,
+            lateral_intent=LateralIntent(mode="heading_hold", heading_magnetic_deg=105),
+        )
