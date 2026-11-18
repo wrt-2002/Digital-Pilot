@@ -350,7 +350,9 @@ class RollFlightExperiment:
         # admitting actual physics samples to the airborne envelope checks.
         await asyncio.sleep(3.0)
         await self.dref(PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(False))
-        await asyncio.sleep(0.5)
+        # The pitot/static instruments also need time under normal physics after
+        # a ground-to-air checkpoint, especially when the flight was just loaded.
+        await asyncio.sleep(3.5)
         current = await self.adapter.read_snapshot()
         self.event("airborne_setup", snapshot=current.model_dump(mode="json"))
         return current
