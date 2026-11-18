@@ -1,0 +1,12 @@
+{
+  "source": "xplane_read_only",
+  "write_packets": 0,
+  "observed": {
+    "paused": 1.0,
+    "physics_override": 0.0,
+    "autopilot": 0.0,
+    "pitch": 0.0,
+    "roll": 0.0,
+    "yaw": 0.0
+  }
+}

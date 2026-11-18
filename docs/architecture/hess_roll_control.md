@@ -253,3 +253,5 @@ $turnLiftArgs = @(
 高度扰动、出弯反弹、垂直速度和 IAS，同时查看坡度、航向或航段误差。
 本次接入只记录数据，试验执行沿用原控制权限和采样规则。
 `scripts/analyze_turn_lift.py fit` 可复算标定，`compare` 接受一对 A/B 证据路径并输出描述指标。
+本次已完成六对坡度和四对导航试飞。详见
+[转弯升力前馈实测报告](../validation/hess_turn_lift_20261118/README.md)。
