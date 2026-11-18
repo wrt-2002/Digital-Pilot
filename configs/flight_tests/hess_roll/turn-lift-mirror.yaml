@@ -1,0 +1,10 @@
+run_id: REPLACE_WITH_UNIQUE_RUN_ID
+mode: validate
+altitude_ft: 4000.0
+airspeed_kt: 90.0
+settle_s: 30.0
+test_s: 144.0
+sample_period_s: 0.1
+bank_hold_s: 16.0
+bank_targets_deg: [0.0, -5.0, 0.0, 5.0, 0.0, -10.0, 0.0, 10.0, 0.0]
+turn_lift_gain_deg_per_g: 0.0
