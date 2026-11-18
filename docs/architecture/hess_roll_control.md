@@ -219,9 +219,10 @@ RMSE ≤1°、超调 ≤2°、调节时间 ≤5 s 及纵向耦合筛查指标。
 试验入口为 `scripts/run_roll_flight_test.py`，坡度场景为
 `configs/flight_tests/hess_roll/turn-lift.yaml`。30 s 预热后执行
 `0°, +5°, 0°, −5°, 0°, +10°, 0°, −10°, 0°`，每段 16 s。
-A 组设置增益为 0，B 组可先用 **7 deg/g**。这是根据巡航配平升力系数与局部升力曲线斜率
-之比给出的初始化估计，尚未用本机数据标定。在 10° 参考坡度时，对应约 0.108° 的
-附加俯仰参考。未设置该参数的原场景维持原采集方式。
+A 组设置增益为 0。本次 B 组使用 C172SP 两轮校准数据
+[拟合得到的 5.345 deg/g](../validation/hess_turn_lift_20261118/calibration.json)。
+在 10° 参考坡度时，对应约 0.0825° 的附加俯仰参考。
+未设置该参数的原场景维持原采集方式。
 
 启动 X-Plane 11 并加载 C172SP 后，在项目根目录运行以下 PowerShell 命令。
 授权文件沿用现有试验入口，记录本次真实试飞授权。
@@ -236,7 +237,7 @@ $turnLiftArgs = @(
     '--authorization', 'tmp/turn-lift-live-authorization.txt'
 )
 .\.venv\Scripts\python.exe @turnLiftArgs --run-id TURN-LIFT-A01 --turn-lift-gain-deg-per-g 0
-.\.venv\Scripts\python.exe @turnLiftArgs --run-id TURN-LIFT-B01 --turn-lift-gain-deg-per-g 7
+.\.venv\Scripts\python.exe @turnLiftArgs --run-id TURN-LIFT-B01 --turn-lift-gain-deg-per-g 5.345
 ```
 
 后续可将同一选项用于已有的航向或航段场景，使用对应模式的滚转清单与验证记录。
@@ -251,3 +252,4 @@ $turnLiftArgs = @(
 拿到数据后，可按指令切换时刻对齐，比较入弯前 5 s 的高度趋势与入弯后 8 s 的
 高度扰动、出弯反弹、垂直速度和 IAS，同时查看坡度、航向或航段误差。
 本次接入只记录数据，试验执行沿用原控制权限和采样规则。
+`scripts/analyze_turn_lift.py fit` 可复算标定，`compare` 接受一对 A/B 证据路径并输出描述指标。

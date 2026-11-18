@@ -1,0 +1,209 @@
+{
+  "method": "plateau means, each run centered on its own straight plateaus; fit through zero",
+  "gain_deg_per_g": 5.344773637365715,
+  "slope_m2_per_deg": 1.459501541479681,
+  "baseline_lift_over_dynamic_pressure_m2": 7.800705362595223,
+  "fit_rmse_m2": 0.0021427282874331736,
+  "runs": [
+    {
+      "run_id": "TURN-LIFT-CAL-20261118-03",
+      "status": "COMPLETED_MEASUREMENTS",
+      "samples_sha256": "f565e44ab786dda45a072627316e33a3fd2d59024706c51476da13c5786ddbee",
+      "gain_deg_per_g": 0.0,
+      "samples": 1245,
+      "plateaus": [
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.562475242398002,
+          "lift_over_dynamic_pressure_m2": 7.892969726689318,
+          "lift_over_weight_g": 0.9955598211488887,
+          "samples": 44,
+          "delta_alpha_deg": 0.05754520425052734,
+          "delta_lift_over_dynamic_pressure_m2": 0.08710603075083867
+        },
+        {
+          "target_bank_deg": 5.0,
+          "alpha_deg": 1.5259575545787811,
+          "lift_over_dynamic_pressure_m2": 7.8373070777972496,
+          "lift_over_weight_g": 0.9998212653363706,
+          "samples": 44,
+          "delta_alpha_deg": 0.021027516431306514,
+          "delta_lift_over_dynamic_pressure_m2": 0.031443381858769825
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.504821706901897,
+          "lift_over_dynamic_pressure_m2": 7.805739042887012,
+          "lift_over_weight_g": 0.9956551263377486,
+          "samples": 44,
+          "delta_alpha_deg": -0.00010833124557763085,
+          "delta_lift_over_dynamic_pressure_m2": -0.00012465305146758254
+        },
+        {
+          "target_bank_deg": -5.0,
+          "alpha_deg": 1.5135673149065538,
+          "lift_over_dynamic_pressure_m2": 7.816911553047782,
+          "lift_over_weight_g": 1.000029838774398,
+          "samples": 44,
+          "delta_alpha_deg": 0.008637276759079215,
+          "delta_lift_over_dynamic_pressure_m2": 0.011047857109302228
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.495480872863947,
+          "lift_over_dynamic_pressure_m2": 7.791487841599441,
+          "lift_over_weight_g": 0.9957348720591722,
+          "samples": 43,
+          "delta_alpha_deg": -0.009449165283527572,
+          "delta_lift_over_dynamic_pressure_m2": -0.014375854339038874
+        },
+        {
+          "target_bank_deg": 10.0,
+          "alpha_deg": 1.5237853156195746,
+          "lift_over_dynamic_pressure_m2": 7.831316929507062,
+          "lift_over_weight_g": 1.012204370139296,
+          "samples": 45,
+          "delta_alpha_deg": 0.01885527747210003,
+          "delta_lift_over_dynamic_pressure_m2": 0.02545323356858198
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.4812283171547784,
+          "lift_over_dynamic_pressure_m2": 7.770080903028124,
+          "lift_over_weight_g": 0.9955042484486555,
+          "samples": 45,
+          "delta_alpha_deg": -0.023701720992696185,
+          "delta_lift_over_dynamic_pressure_m2": -0.035782792910355354
+        },
+        {
+          "target_bank_deg": -10.0,
+          "alpha_deg": 1.5327626665433247,
+          "lift_over_dynamic_pressure_m2": 7.841242669406681,
+          "lift_over_weight_g": 1.012553819609808,
+          "samples": 42,
+          "delta_alpha_deg": 0.0278326283958501,
+          "delta_lift_over_dynamic_pressure_m2": 0.03537897346820085
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.480644051418748,
+          "lift_over_dynamic_pressure_m2": 7.769040965488503,
+          "lift_over_weight_g": 0.9954961325415457,
+          "samples": 43,
+          "delta_alpha_deg": -0.024285986728726616,
+          "delta_lift_over_dynamic_pressure_m2": -0.03682273044997686
+        }
+      ]
+    },
+    {
+      "run_id": "TURN-LIFT-CAL-20261118-04",
+      "status": "COMPLETED_MEASUREMENTS",
+      "samples_sha256": "e752bccd06d543c5c2ed03bd854819f1c9fe5eb1cd6f8f0d9bee33efbddfad53",
+      "gain_deg_per_g": 0.0,
+      "samples": 1239,
+      "plateaus": [
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.5441726168920828,
+          "lift_over_dynamic_pressure_m2": 7.8649456663230595,
+          "lift_over_weight_g": 0.9956127435224471,
+          "samples": 43,
+          "delta_alpha_deg": 0.04601598343099811,
+          "delta_lift_over_dynamic_pressure_m2": 0.06939863707109328
+        },
+        {
+          "target_bank_deg": -5.0,
+          "alpha_deg": 1.5247698545455932,
+          "lift_over_dynamic_pressure_m2": 7.8338297350380435,
+          "lift_over_weight_g": 1.0000611511357738,
+          "samples": 45,
+          "delta_alpha_deg": 0.026613221084508476,
+          "delta_lift_over_dynamic_pressure_m2": 0.03828270578607729
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.5052107708020643,
+          "lift_over_dynamic_pressure_m2": 7.806137506580497,
+          "lift_over_weight_g": 0.9956510598285853,
+          "samples": 44,
+          "delta_alpha_deg": 0.007054137340979594,
+          "delta_lift_over_dynamic_pressure_m2": 0.010590477328531023
+        },
+        {
+          "target_bank_deg": 5.0,
+          "alpha_deg": 1.5007704080537307,
+          "lift_over_dynamic_pressure_m2": 7.7992522913097995,
+          "lift_over_weight_g": 1.000028715211331,
+          "samples": 43,
+          "delta_alpha_deg": 0.002613774592646001,
+          "delta_lift_over_dynamic_pressure_m2": 0.0037052620578332807
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.4839706502177499,
+          "lift_over_dynamic_pressure_m2": 7.774254338524494,
+          "lift_over_weight_g": 0.9957402936115862,
+          "samples": 44,
+          "delta_alpha_deg": -0.014185983243334865,
+          "delta_lift_over_dynamic_pressure_m2": -0.02129269072747242
+        },
+        {
+          "target_bank_deg": -10.0,
+          "alpha_deg": 1.5331312113030011,
+          "lift_over_dynamic_pressure_m2": 7.841833950410947,
+          "lift_over_weight_g": 1.0122428509788335,
+          "samples": 43,
+          "delta_alpha_deg": 0.03497457784191638,
+          "delta_lift_over_dynamic_pressure_m2": 0.046286921158980476
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.4893706704294958,
+          "lift_over_dynamic_pressure_m2": 7.782221708270446,
+          "lift_over_weight_g": 0.9954390720465865,
+          "samples": 43,
+          "delta_alpha_deg": -0.008785963031588961,
+          "delta_lift_over_dynamic_pressure_m2": -0.013325320981520505
+        },
+        {
+          "target_bank_deg": 10.0,
+          "alpha_deg": 1.5207414859678687,
+          "lift_over_dynamic_pressure_m2": 7.826569636287406,
+          "lift_over_weight_g": 1.0125372494131348,
+          "samples": 41,
+          "delta_alpha_deg": 0.022584852506783992,
+          "delta_lift_over_dynamic_pressure_m2": 0.031022607035439798
+        },
+        {
+          "target_bank_deg": 0.0,
+          "alpha_deg": 1.46805845896403,
+          "lift_over_dynamic_pressure_m2": 7.7501759265613375,
+          "lift_over_weight_g": 0.9955677487754099,
+          "samples": 45,
+          "delta_alpha_deg": -0.030098174497054764,
+          "delta_lift_over_dynamic_pressure_m2": -0.04537110269062872
+        }
+      ]
+    }
+  ],
+  "holdout_by_run": [
+    {
+      "run_id": "TURN-LIFT-CAL-20261118-03",
+      "status": "COMPLETED_MEASUREMENTS",
+      "samples_sha256": "f565e44ab786dda45a072627316e33a3fd2d59024706c51476da13c5786ddbee",
+      "gain_deg_per_g": 0.0,
+      "samples": 1245,
+      "trained_gain_deg_per_g": 5.382030354671684,
+      "held_out_turn_rmse_m2": 0.002780107663921299
+    },
+    {
+      "run_id": "TURN-LIFT-CAL-20261118-04",
+      "status": "COMPLETED_MEASUREMENTS",
+      "samples_sha256": "e752bccd06d543c5c2ed03bd854819f1c9fe5eb1cd6f8f0d9bee33efbddfad53",
+      "gain_deg_per_g": 0.0,
+      "samples": 1239,
+      "trained_gain_deg_per_g": 5.310650497163029,
+      "held_out_turn_rmse_m2": 0.002813365360783414
+    }
+  ]
+}
