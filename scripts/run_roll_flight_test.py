@@ -23,10 +23,17 @@ def main() -> int:
     )
     parser.add_argument("--roll-manifest", type=Path)
     parser.add_argument("--roll-calibration", type=Path)
+    parser.add_argument(
+        "--turn-lift-gain-deg-per-g",
+        type=float,
+        help="Cruise turn-lift gain; use 0 to record matching telemetry without feedforward",
+    )
     args = parser.parse_args()
     values = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     if args.run_id:
         values["run_id"] = args.run_id
+    if args.turn_lift_gain_deg_per_g is not None:
+        values["turn_lift_gain_deg_per_g"] = args.turn_lift_gain_deg_per_g
     config = RollFlightTestConfig.model_validate(values)
     manifest = HessRollManifest.load(args.roll_manifest) if args.roll_manifest else None
     calibration = None

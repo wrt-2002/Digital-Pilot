@@ -208,3 +208,46 @@ RMSE ≤1°、超调 ≤2°、调节时间 ≤5 s 及纵向耦合筛查指标。
 不是协调方向舵或原完整任务的多轴验收。原任务不传此参数时沿用原制导路径。
 当前仍未验证横风、强扰动、宽速度包线、进近着陆与 G12/G13/G14 全任务。
 完整回归为 272 项测试通过，58 个源文件通过类型检查。
+
+## 转弯升力前馈试验
+
+巡航时，以同一帧整形后的滚转参考坡度 `φ_ref` 计算额外载荷
+`Δn = 1/cos(φ_ref) − 1`，再将 `K_n × Δn` 加到基础俯仰参考。
+补偿沿用原巡航俯仰参考限幅和 0.35 s 滤波。原俯仰控制与 Hess 俯仰使用同一个修正参考。
+滚转参考退出后，由原俯仰滤波平滑回到基础参考。
+
+试验入口为 `scripts/run_roll_flight_test.py`，坡度场景为
+`configs/flight_tests/hess_roll/turn-lift.yaml`。30 s 预热后执行
+`0°, +5°, 0°, −5°, 0°, +10°, 0°, −10°, 0°`，每段 16 s。
+A 组设置增益为 0，B 组可先用 **7 deg/g**。这是根据巡航配平升力系数与局部升力曲线斜率
+之比给出的初始化估计，尚未用本机数据标定。在 10° 参考坡度时，对应约 0.108° 的
+附加俯仰参考。未设置该参数的原场景维持原采集方式。
+
+启动 X-Plane 11 并加载 C172SP 后，在项目根目录运行以下 PowerShell 命令。
+授权文件沿用现有试验入口，记录本次真实试飞授权。
+
+```powershell
+$env:XPLANE11_ROOT = 'C:\Program Files (x86)\Steam\steamapps\common\X-Plane 11'
+$turnLiftArgs = @(
+    'scripts/run_roll_flight_test.py'
+    '--config', 'configs/flight_tests/hess_roll/turn-lift.yaml'
+    '--roll-manifest', 'configs/control_models/hess_roll/c172-bank-identified.yaml'
+    '--roll-calibration', 'configs/calibrations/hess_roll/c172-20261018/bank-validated-r1.json'
+    '--authorization', 'tmp/turn-lift-live-authorization.txt'
+)
+.\.venv\Scripts\python.exe @turnLiftArgs --run-id TURN-LIFT-A01 --turn-lift-gain-deg-per-g 0
+.\.venv\Scripts\python.exe @turnLiftArgs --run-id TURN-LIFT-B01 --turn-lift-gain-deg-per-g 7
+```
+
+后续可将同一选项用于已有的航向或航段场景，使用对应模式的滚转清单与验证记录。
+每轮使用新编号。保持相同初始配平、天气、构型、重量及目标序列，交替 A/B 运行顺序。
+
+`configuration.json` 记录试验增益、控制链原有指纹及附加 DataRef 映射。
+`samples.jsonl` 的 `output.metadata.turn_lift_feedforward` 保存整形坡度、理论载荷增量、
+基础俯仰参考、请求偏置和限幅后偏置。`snapshot.signals` 同时保存迎角、密度、质量、
+几何高度、机体系气动力和原始法向过载读数。气动力与过载保留模拟器的符号约定。
+额外信号随原状态请求读取。缺失的诊断值留空，可用的值与原状态一起写入样本。
+
+拿到数据后，可按指令切换时刻对齐，比较入弯前 5 s 的高度趋势与入弯后 8 s 的
+高度扰动、出弯反弹、垂直速度和 IAS，同时查看坡度、航向或航段误差。
+本次接入只记录数据，试验执行沿用原控制权限和采样规则。

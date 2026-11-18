@@ -205,21 +205,31 @@ class AircraftPackage(BaseModel):
 
 
 class AircraftAdapter:
-    def __init__(self, package: AircraftPackage, gateway: StateGateway | None = None) -> None:
+    def __init__(
+        self,
+        package: AircraftPackage,
+        gateway: StateGateway | None = None,
+        *,
+        observation_datarefs: dict[str, str] | None = None,
+    ) -> None:
         self.package = package
         self.gateway = gateway
+        self.observation_datarefs = dict(observation_datarefs or {})
         self.sequence = 0
 
     async def read_snapshot(self) -> AircraftStateSnapshot:
         if self.gateway is None:
             raise RuntimeError("No state gateway configured")
         bindings = self.package.datarefs
-        rows = await self.gateway.read_datarefs(tuple(item.dataref for item in bindings))
-        if len(rows) != len(bindings):
-            raise ValueError(f"Expected {len(bindings)} DataRef rows, received {len(rows)}")
+        rows = await self.gateway.read_datarefs(
+            tuple(item.dataref for item in bindings) + tuple(self.observation_datarefs.values())
+        )
+        control_rows = rows[:len(bindings)] if self.observation_datarefs else rows
+        if len(control_rows) != len(bindings):
+            raise ValueError(f"Expected {len(bindings)} DataRef rows, received {len(control_rows)}")
         signals: dict[str, float | bool | str | list[float]] = {}
         stale_signals: set[str] = set()
-        for binding, row in zip(bindings, rows, strict=True):
+        for binding, row in zip(bindings, control_rows, strict=True):
             if len(row) < binding.expected_length or binding.index >= len(row):
                 raise ValueError(f"DataRef row too short for {binding.semantic_signal}")
             if binding.value_type == "ascii":
@@ -243,6 +253,10 @@ class AircraftAdapter:
                 configured_range[0] <= float(value) <= configured_range[1]
             ):
                 stale_signals.add(binding.semantic_signal)
+        # Observations share the control snapshot timestamp but do not drive the controller.
+        for name, row in zip(self.observation_datarefs, rows[len(bindings):], strict=False):
+            if row and math.isfinite(row[0]):
+                signals.setdefault(name, row[0])
         self.sequence += 1
         identity_token = self.package.package_id
         expected_icao = self.package.capabilities.get("expected_aircraft_icao")

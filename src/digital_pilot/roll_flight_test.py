@@ -40,11 +40,24 @@ from digital_pilot.simulator.adapter import AircraftAdapter, AircraftPackage
 from digital_pilot.simulator.xpc import ReadOnlyXpcGateway
 from digital_pilot.types import AircraftStateSnapshot, ControlOutput
 
+TURN_LIFT_OBSERVATIONS = {
+    "aero.angle_of_attack_deg": "sim/flightmodel/position/alpha",
+    "aero.air_density_kg_m3": "sim/weather/rho",
+    "airframe.mass_kg": "sim/flightmodel/weight/m_total",
+    "aero.aircraft_upward_force_n": "sim/flightmodel/forces/fnrml_aero",
+    "aero.aircraft_backward_force_n": "sim/flightmodel/forces/faxil_aero",
+    "aero.aircraft_side_force_n": "sim/flightmodel/forces/fside_aero",
+    "airframe.normal_g_indicated": "sim/flightmodel/forces/g_nrml",
+    "altitude.geometric_msl_m": "sim/flightmodel/position/elevation",
+}
+
 
 class RollFlightTestConfig(RollContract):
     run_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     mode: Literal["identify", "validate", "baseline", "navigation"]
     navigation: NavigationScenarioConfig | None = None
+    # None retains the original experiment; zero records the same observations as A/B runs.
+    turn_lift_gain_deg_per_g: float | None = None
     altitude_ft: float = Field(default=4000, ge=3500, le=6000)
     airspeed_kt: float = Field(default=90, ge=75, le=105)
     settle_s: float = Field(default=20, ge=10, le=60)
@@ -136,6 +149,7 @@ def build_controller(
         roll_live_write_approved=calibration is not None,
         aircraft_package_hash=package.content_hash,
         aircraft_file_hash=sha256_file(get_settings().c172sp_acf_path),
+        turn_lift_gain_deg_per_g=config.turn_lift_gain_deg_per_g,
     )
 
 
@@ -174,7 +188,13 @@ class RollFlightExperiment:
         self.package = AircraftPackage.load(package_root).with_state_extension(
             package_root / "lateral_state.yaml"
         )
-        self.adapter = AircraftAdapter(self.package, ReadOnlyXpcGateway(timeout_s=0.5))
+        self.adapter = AircraftAdapter(
+            self.package,
+            ReadOnlyXpcGateway(timeout_s=0.5),
+            observation_datarefs=(
+                TURN_LIFT_OBSERVATIONS if config.turn_lift_gain_deg_per_g is not None else None
+            ),
+        )
         self.authority = FlightControlAuthorityManager()
         self.gateway = ControlledFlightXpcGateway(self.authority.manager_id, timeout_s=0.5)
         self.controller = build_controller(
@@ -368,6 +388,7 @@ class RollFlightExperiment:
                     else None,
                     "aircraft_package_hash": self.package.content_hash,
                     "aircraft_file_sha256": sha256_file(get_settings().c172sp_acf_path),
+                    "observation_datarefs": self.adapter.observation_datarefs,
                     "acceptance_criteria": ROLL_ACCEPTANCE,
                     "navigation_acceptance_criteria": NAVIGATION_ACCEPTANCE
                     if self.navigation
