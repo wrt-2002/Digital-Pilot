@@ -4,3 +4,5 @@ docs/validation/hess_roll_20261018/*.gz -text
 docs/validation/hess_roll_20261018/*.json -text
 docs/validation/hess_navigation_20261018/*.gz -text
 docs/validation/hess_navigation_20261018/*.json -text
+docs/validation/hess_turn_lift_20261118/*.gz -text
+docs/validation/hess_turn_lift_20261118/*.json -text
