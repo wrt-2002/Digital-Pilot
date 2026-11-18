@@ -1,0 +1,994 @@
+{
+  "report": {
+    "run_id": "TURN-LIFT-20261118-BANK04-B1",
+    "status": "COMPLETED_MEASUREMENTS",
+    "config": {
+      "run_id": "TURN-LIFT-20261118-BANK04-B1",
+      "mode": "validate",
+      "navigation": null,
+      "turn_lift_gain_deg_per_g": 5.345,
+      "altitude_ft": 4000.0,
+      "airspeed_kt": 90.0,
+      "settle_s": 30.0,
+      "test_s": 144.0,
+      "sample_period_s": 0.1,
+      "pulse_amplitude": 0.04,
+      "pulse_segment_s": 1.0,
+      "bank_targets_deg": [
+        0.0,
+        -5.0,
+        0.0,
+        5.0,
+        0.0,
+        -10.0,
+        0.0,
+        10.0,
+        0.0
+      ],
+      "bank_hold_s": 16.0,
+      "maximum_bank_deg": 22.0,
+      "maximum_sideslip_deg": 10.0,
+      "maximum_altitude_error_ft": 250.0
+    },
+    "control_writes": 1494,
+    "cleanup_errors": [],
+    "authority_state": "RELEASED"
+  },
+  "configuration": {
+    "experiment": {
+      "run_id": "TURN-LIFT-20261118-BANK04-B1",
+      "mode": "validate",
+      "navigation": null,
+      "turn_lift_gain_deg_per_g": 5.345,
+      "altitude_ft": 4000.0,
+      "airspeed_kt": 90.0,
+      "settle_s": 30.0,
+      "test_s": 144.0,
+      "sample_period_s": 0.1,
+      "pulse_amplitude": 0.04,
+      "pulse_segment_s": 1.0,
+      "bank_targets_deg": [
+        0.0,
+        -5.0,
+        0.0,
+        5.0,
+        0.0,
+        -10.0,
+        0.0,
+        10.0,
+        0.0
+      ],
+      "bank_hold_s": 16.0,
+      "maximum_bank_deg": 22.0,
+      "maximum_sideslip_deg": 10.0,
+      "maximum_altitude_error_ft": 250.0
+    },
+    "pitch_hash": "a3f15a4ed296983d17cd5540d3e74139075eec714b3ee268d368af94eea44819",
+    "roll_manifest": {
+      "control_model_id": "hess_roll",
+      "version": "0.1.0-dev",
+      "validation_status": "simulator_identified_local",
+      "parameters": {
+        "controller_version": "0.1.0-dev",
+        "profile_id": "roll-engineering",
+        "profile_version": "0.1.0",
+        "skill_level": 0.5,
+        "tau0_s": 0.12,
+        "tau1_s": 0.06,
+        "ke": 0.6,
+        "kedot": 0.15,
+        "sigma_mode": "hard_switch",
+        "sigma_threshold": 10.0,
+        "sigma_beta": 8.0,
+        "k1": 0.12,
+        "t1_s": 0.1,
+        "k2_true": 0.2,
+        "t2_true_s": 0.35,
+        "alpha_m": 1.0,
+        "delta_t2_s": 0.0,
+        "internal_model_k": 2,
+        "neuromuscular_frequency_rad_s": 10.0,
+        "neuromuscular_damping": 0.707,
+        "remnant_rms_n": 0.006,
+        "remnant_bandwidth_hz": 1.5,
+        "remnant_seed": 84,
+        "error_rate_method": "low_pass_filtered_derivative",
+        "error_rate_filter_cutoff_hz": 1.5,
+        "perceptual_error_deadband_deg": 0.1,
+        "perceptual_error_rate_deadband_deg_s": 0.2,
+        "yde_gain": 1.0,
+        "max_pilot_output_n": 3.0
+      },
+      "mapping": {
+        "gain_ratio_per_n": 0.04,
+        "sign": 1,
+        "bias": -0.0021872734019648095,
+        "deadzone_n": 0.0
+      },
+      "guidance": {
+        "mode": "bank_hold",
+        "heading_gain_per_s": 0.12,
+        "turn_rate_limit_deg_s": 3.0,
+        "bank_limit_deg": 15.0,
+        "approach_bank_limit_deg": 10.0,
+        "reference_tau_s": 0.5,
+        "reference_rate_deg_s": 5.0,
+        "minimum_tas_kt": 55.0,
+        "minimum_groundspeed_mps": 5.0,
+        "minimum_agl_ft": 300.0,
+        "lookahead_time_s": 12.0,
+        "minimum_lookahead_m": 100.0,
+        "maximum_wind_angle_deg": 60.0
+      },
+      "execution": {
+        "core_period_s": 0.02,
+        "composition": "direct",
+        "blend_fraction": 0.15,
+        "authority_ramp_s": 2.0,
+        "output_limit": 0.18,
+        "output_rate_per_s": 0.4,
+        "output_acceleration_per_s2": 1.0,
+        "maximum_roll_rate_deg_s": 30.0,
+        "maximum_sideslip_deg": 10.0,
+        "maximum_sample_gap_s": 0.3,
+        "enabled_phases": [
+          "CLIMB",
+          "LEVEL_OFF",
+          "CRUISE",
+          "RETURN",
+          "DESCENT"
+        ]
+      }
+    },
+    "controller_hash": "c1650442371ee93a19fe25b4a20d9eb53f778da9e1c6a8c44275a0f78c1ceee2",
+    "aircraft_package_hash": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+    "aircraft_file_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+    "observation_datarefs": {
+      "aero.angle_of_attack_deg": "sim/flightmodel/position/alpha",
+      "aero.air_density_kg_m3": "sim/weather/rho",
+      "airframe.mass_kg": "sim/flightmodel/weight/m_total",
+      "aero.aircraft_upward_force_n": "sim/flightmodel/forces/fnrml_aero",
+      "aero.aircraft_backward_force_n": "sim/flightmodel/forces/faxil_aero",
+      "aero.aircraft_side_force_n": "sim/flightmodel/forces/fside_aero",
+      "airframe.normal_g_indicated": "sim/flightmodel/forces/g_nrml",
+      "altitude.geometric_msl_m": "sim/flightmodel/position/elevation"
+    },
+    "acceptance_criteria": {
+      "tail_window_s": 5.0,
+      "tail_bank_mae_deg": 0.5,
+      "tail_mean_absolute_bank_bias_deg": 0.5,
+      "tail_bank_rmse_deg": 1.0,
+      "overshoot_deg": 2.0,
+      "settling_band_deg": 1.0,
+      "settling_time_s": 5.0,
+      "force_limit_fraction": 0.05,
+      "maximum_continuous_force_limit_s": 0.5,
+      "pitch_tracking_rmse_deg": 1.0,
+      "maximum_altitude_error_ft": 100.0,
+      "maximum_airspeed_loss_kt": 5.0,
+      "maximum_sideslip_deg": 5.0
+    },
+    "navigation_acceptance_criteria": null,
+    "roll_calibration": {
+      "calibration_id": "XP11-C172-ROLL-20261018-BANK-VALIDATED-R1",
+      "aircraft_id": "xplane11.laminar.c172sp.steam",
+      "aircraft_package_hash": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+      "controller_hash": "c1650442371ee93a19fe25b4a20d9eb53f778da9e1c6a8c44275a0f78c1ceee2",
+      "evidence_path": "C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot\\configs\\calibrations\\hess_roll\\c172-20261018\\validation.json",
+      "evidence_sha256": "49cee7c9263e202c1720b2f1fd96d8f4705b38da52ec285def9a353cf79471ea",
+      "aircraft_file_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+      "minimum_tas_kt": 88.0,
+      "maximum_tas_kt": 93.0,
+      "simulator_only": true
+    }
+  },
+  "fingerprint": {
+    "run_id": "TURN-LIFT-20261118-BANK04-B1",
+    "captured_at": "2026-11-18T13:42:35.468550Z",
+    "project_root": "C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot",
+    "git": {
+      "available": true,
+      "commit": "7f5dc615f108556d53cdf75630b77a3af4a12c40",
+      "worktree_summary": "?? docs/reports/.hess_section23_20261018/\n?? \"docs/reports/2.3_\\345\\237\\272\\344\\272\\216Hess\\346\\250\\241\\345\\236\\213\\347\\232\\204\\346\\225\\260\\345\\255\\227\\344\\272\\272\\346\\223\\215\\347\\272\\265\\345\\273\\272\\346\\250\\241_\\344\\277\\256\\346\\224\\271\\346\\225\\210\\346\\236\\234\\344\\270\\216\\350\\201\\224\\350\\260\\203\\351\\252\\214\\350\\257\\201_5\\351\\241\\265\\347\\262\\276\\347\\256\\200\\347\\250\\277.docx\"\n?? \"docs/reports/2.3_\\345\\237\\272\\344\\272\\216Hess\\346\\250\\241\\345\\236\\213\\347\\232\\204\\346\\225\\260\\345\\255\\227\\344\\272\\272\\346\\223\\215\\347\\272\\265\\345\\273\\272\\346\\250\\241_\\347\\240\\224\\347\\251\\266\\350\\277\\233\\345\\261\\225\\350\\260\\203\\347\\240\\224\\346\\212\\245\\345\\221\\212_20261018_2.docx\"\n?? docs/validation/hess_turn_lift_20261118/BANK03-A1.evidence.json\n?? docs/validation/hess_turn_lift_20261118/BANK03-A1.samples.jsonl.gz\n?? docs/validation/hess_turn_lift_20261118/BANK03-B1.evidence.json\n?? docs/validation/hess_turn_lift_20261118/BANK03-B1.samples.jsonl.gz\n?? docs/validation/hess_turn_lift_20261118/README.md\n?? docs/validation/hess_turn_lift_20261118/turn-lift-response.png\n?? scripts/build_hess_effects_brief.py\n?? scripts/build_hess_section23_report.py\n?? scripts/revise_hess_run_dates.py\n?? scripts/revise_hess_section23_prose.py"
+    },
+    "python_version": "3.11.9",
+    "dependencies": [
+      "PyYAML==6.0.3",
+      "Pygments==2.21.0",
+      "annotated-types==0.8.0",
+      "colorama==0.4.6",
+      "coverage==7.15.4",
+      "digital-pilot==0.1.0",
+      "digital-pilot==0.1.0",
+      "imageio-ffmpeg==0.6.0",
+      "iniconfig==2.3.0",
+      "librt==0.15.0",
+      "mypy==1.20.2",
+      "mypy_extensions==1.1.0",
+      "numpy==2.4.6",
+      "packaging==26.3",
+      "pathspec==1.1.1",
+      "pip==24.0",
+      "pluggy==1.6.0",
+      "pydantic==2.13.4",
+      "pydantic_core==2.46.4",
+      "pytest-asyncio==1.4.0",
+      "pytest-cov==7.1.0",
+      "pytest==8.4.2",
+      "ruff==0.16.4",
+      "setuptools==84.0.0",
+      "simpy==4.1.2",
+      "types-PyYAML==6.0.12.20260815",
+      "typing-inspection==0.4.4",
+      "typing_extensions==4.16.0",
+      "wheel==0.48.0"
+    ],
+    "source_sha256": "a56e0f76917d45c9dbabb259954e015b32551dc3aa95d32c38ebc67e9aa476e8",
+    "configs_sha256": "e68b6645f39443107ee3c24c471a80435c32848db61d8f634701100c184ea284",
+    "sop_sha256": "db97bd31585eeed0318a82183ac770f60c57515c316a27b0af16b2aaa1871842",
+    "rules_sha256": "eada106e727e1ba9c2a537df01b03ce6e06a4a75f1b38827d1391fa98bf30bf5",
+    "control_sha256": "45f0585e05dd2df71bf59ec219e07ba02b66a02db73f04d82967d32fd5c0c452",
+    "safety_sha256": "64049a23e4b5fd69c27dd758f73b4351cbb36a8d021977b84348055fb913ed40",
+    "xplane": {
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\X-Plane 11\\X-Plane.exe",
+      "exists": true,
+      "sha256": "e6022747235c7a70417cc6cb7b403d4e5187de7d04ea013f201d3c8c731c730f"
+    },
+    "xpc_plugin": {
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\X-Plane 11\\Resources\\plugins\\XPlaneConnect\\64\\win.xpl",
+      "exists": true,
+      "sha256": "9eee5014ba1701344ec4804df48bf74873c03ddd267b8e0d8a9ad2d004fdf6dd"
+    },
+    "aircraft_acf": {
+      "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\X-Plane 11\\Aircraft\\Laminar Research\\Cessna 172SP\\Cessna_172SP.acf",
+      "exists": true,
+      "sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5"
+    },
+    "aircraft_id": "xplane11.laminar.c172sp.steam",
+    "aircraft_package_version": "1.0.0",
+    "test_mode": "roll_experiment",
+    "random_seed": 84,
+    "scene": {
+      "simulator_desktop_only": true,
+      "aircraft_id": "xplane11.laminar.c172sp.steam",
+      "airport_icao": "CYKF",
+      "runway_id": "08",
+      "checkpoint_id": "cykf.roll.identification.4000ft",
+      "scenario_id": "hess_roll_local_response",
+      "scenario_version": "1.0.0",
+      "weather_profile_id": "observed_calm",
+      "payload_profile_id": "unchanged_recorded",
+      "center_of_gravity_profile_id": "unchanged_recorded",
+      "failure_profile_id": "none",
+      "multiplayer_disabled": true,
+      "external_systems_disconnected": true,
+      "no_control_conflict": true,
+      "emergency_stop_ready": true,
+      "operator_monitoring": true,
+      "emergency_stop_method": "Create C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot\\test-results\\runs\\TURN-LIFT-20261118-BANK04-B1\\STOP or interrupt runner"
+    },
+    "authorization_status": "not_granted"
+  },
+  "events": [
+    {
+      "event": "initial_state",
+      "utc": "2026-11-18T13:42:34.064364+00:00",
+      "snapshot": {
+        "timestamp": "2026-11-18T13:42:34.064364Z",
+        "sequence": 1,
+        "request_sequence": 1,
+        "simulator_time_s": 1741.2935791015625,
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "aircraft_identity_token": "xplane11.laminar.c172sp.steam:C172",
+        "signals": {
+          "simulator.time_s": 1741.2935791015625,
+          "simulator.paused": true,
+          "attitude.pitch_deg": 1.7405060529708862,
+          "attitude.roll_deg": -0.12224817276000977,
+          "navigation.heading_deg": 75.31957244873047,
+          "airspeed.indicated_kt": 84.38768768310547,
+          "airspeed.true_kt": 91.24164045567582,
+          "velocity.local_x_mps": 42.79673767089844,
+          "velocity.local_y_mps": 0.2550986111164093,
+          "velocity.local_z_mps": -19.277484893798828,
+          "simulator.planepath_override": 0.0,
+          "altitude.msl_ft": 4046.372314453125,
+          "altitude.agl_ft": 2979.3096026604294,
+          "vertical_speed.fpm": 18.200254440307617,
+          "electrical.master": true,
+          "avionics.master": true,
+          "doors.cabin_open": false,
+          "ignition.key_position": 3.0,
+          "engine.throttle_ratio": 0.550000011920929,
+          "engine.mixture_ratio": 1.0,
+          "engine.fuel_pump": false,
+          "engine.oil_pressure_psi": 74.67577362060547,
+          "wing.flap_ratio": 0.0,
+          "fuel.total_lb": 158.12685694346177,
+          "fuel.selector_position": 4.0,
+          "lighting.beacon": true,
+          "lighting.strobe": true,
+          "lighting.landing": true,
+          "lighting.navigation": true,
+          "lighting.taxi": true,
+          "automation.autopilot_engaged": false,
+          "pilot_input.pitch": 0.0,
+          "pilot_input.roll": 0.0,
+          "pilot_input.yaw": 0.0,
+          "ground.speed_mps": 46.93876266479492,
+          "controls.parking_brake_ratio": 0.0,
+          "engine.running": true,
+          "engine.rpm": 2049.852783203125,
+          "airframe.on_ground": false,
+          "gear.nose_compression_m": 0.0,
+          "gear.left_compression_m": 0.0,
+          "gear.right_compression_m": 0.0,
+          "controls.elevator_trim_ratio": 0.07000000029802322,
+          "instruments.barometer_inhg": 29.920000076293945,
+          "instruments.vacuum_inhg": 5.1339616775512695,
+          "controls.left_brake_ratio": 0.0,
+          "controls.right_brake_ratio": 0.0,
+          "weather.wind_speed_kt": 0.0,
+          "weather.wind_direction_deg": 0.0,
+          "weather.temperature_c": 17.290725708007812,
+          "weather.sea_level_pressure_inhg": 29.920000076293945,
+          "weather.visibility_m": 160934.40625,
+          "position.latitude_deg": 43.4989013671875,
+          "position.longitude_deg": -80.30672454833984,
+          "aircraft.icao": "C172",
+          "rates.roll_deg_s": -0.011889414861798286,
+          "rates.pitch_deg_s": -0.004203226417303085,
+          "rates.yaw_deg_s": -0.01758144609630108,
+          "aero.sideslip_deg": -0.060462065041065216,
+          "navigation.track_true_deg": 65.54034423828125,
+          "navigation.heading_true_deg": 65.68763732910156,
+          "aero.angle_of_attack_deg": 1.429250717163086,
+          "aero.air_density_kg_m3": 1.047860860824585,
+          "airframe.mass_kg": 909.3063354492188,
+          "aero.aircraft_upward_force_n": 8893.7236328125,
+          "aero.aircraft_backward_force_n": 506.82977294921875,
+          "aero.aircraft_side_force_n": -12.560711860656738,
+          "airframe.normal_g_indicated": 0.9988695383071899,
+          "altitude.geometric_msl_m": 1233.426513671875
+        },
+        "source": "xpc",
+        "stale_signals": []
+      }
+    },
+    {
+      "event": "authorization",
+      "utc": "2026-11-18T13:42:34.065364+00:00",
+      "authorization": {
+        "run_id": "TURN-LIFT-20261118-BANK04-B1",
+        "basis": "standing_instruction",
+        "received_at": "2026-11-18T13:42:34.065364Z",
+        "allowed_stages": [
+          "G12",
+          "G13",
+          "G14"
+        ],
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "scene": {
+          "simulator_desktop_only": true,
+          "aircraft_id": "xplane11.laminar.c172sp.steam",
+          "airport_icao": "CYKF",
+          "runway_id": "08",
+          "checkpoint_id": "cykf.roll.identification.4000ft",
+          "scenario_id": "hess_roll_local_response",
+          "scenario_version": "1.0.0",
+          "weather_profile_id": "observed_calm",
+          "payload_profile_id": "unchanged_recorded",
+          "center_of_gravity_profile_id": "unchanged_recorded",
+          "failure_profile_id": "none",
+          "multiplayer_disabled": true,
+          "external_systems_disconnected": true,
+          "no_control_conflict": true,
+          "emergency_stop_ready": true,
+          "operator_monitoring": true,
+          "emergency_stop_method": "Create C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot\\test-results\\runs\\TURN-LIFT-20261118-BANK04-B1\\STOP or interrupt runner"
+        },
+        "exact_text": null,
+        "standing_instruction": "完成这四个工作包，并在xplane11中做测试，xplane11已经打开\n",
+        "operator": "project_operator"
+      }
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.479648+00:00",
+      "dataref": "sim/operation/override/override_planepath",
+      "values": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.479648+00:00",
+      "dataref": "sim/cockpit2/controls/parking_brake_ratio",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.480684+00:00",
+      "dataref": "sim/cockpit2/controls/flap_ratio",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.480684+00:00",
+      "dataref": "sim/cockpit2/engine/actuators/throttle_ratio",
+      "values": [
+        0.55
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.481684+00:00",
+      "dataref": "sim/flightmodel/position/local_vx",
+      "values": [
+        41.96987999960648
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.482682+00:00",
+      "dataref": "sim/flightmodel/position/local_vy",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.482682+00:00",
+      "dataref": "sim/flightmodel/position/local_vz",
+      "values": [
+        -19.550426400675565
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.482682+00:00",
+      "dataref": "sim/flightmodel/position/P",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.483681+00:00",
+      "dataref": "sim/flightmodel/position/Q",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.483681+00:00",
+      "dataref": "sim/flightmodel/position/R",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.484681+00:00",
+      "dataref": "sim/flightmodel/misc/h_ind",
+      "values": [
+        4000.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.484681+00:00",
+      "dataref": "sim/flightmodel/misc/h_ind2",
+      "values": [
+        4000.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.485683+00:00",
+      "dataref": "sim/flightmodel/position/vh_ind_fpm",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.485683+00:00",
+      "dataref": "sim/flightmodel/position/vh_ind_fpm2",
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.486681+00:00",
+      "dataref": "sim/flightmodel/position/indicated_airspeed",
+      "values": [
+        90.0
+      ]
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:35.486681+00:00",
+      "dataref": "sim/flightmodel/position/indicated_airspeed2",
+      "values": [
+        90.0
+      ]
+    },
+    {
+      "event": "pause_verified",
+      "utc": "2026-11-18T13:42:35.566486+00:00",
+      "paused": false
+    },
+    {
+      "event": "dataref_write",
+      "utc": "2026-11-18T13:42:38.568866+00:00",
+      "dataref": "sim/operation/override/override_planepath",
+      "values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "event": "airborne_setup",
+      "utc": "2026-11-18T13:42:42.074066+00:00",
+      "snapshot": {
+        "timestamp": "2026-11-18T13:42:42.073062Z",
+        "sequence": 5,
+        "request_sequence": 5,
+        "simulator_time_s": 1747.849609375,
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "aircraft_identity_token": "xplane11.laminar.c172sp.steam:C172",
+        "signals": {
+          "simulator.time_s": 1747.849609375,
+          "simulator.paused": false,
+          "attitude.pitch_deg": 4.3323140144348145,
+          "attitude.roll_deg": 0.4495992064476013,
+          "navigation.heading_deg": 74.66412353515625,
+          "airspeed.indicated_kt": 82.06087493896484,
+          "airspeed.true_kt": 87.8477430222289,
+          "velocity.local_x_mps": 40.99420166015625,
+          "velocity.local_y_mps": 1.8135875463485718,
+          "velocity.local_z_mps": -18.936050415039062,
+          "simulator.planepath_override": 0.0,
+          "altitude.msl_ft": 4005.08935546875,
+          "altitude.agl_ft": 2951.079641415464,
+          "vertical_speed.fpm": 235.16355895996094,
+          "electrical.master": true,
+          "avionics.master": true,
+          "doors.cabin_open": false,
+          "ignition.key_position": 3.0,
+          "engine.throttle_ratio": 0.550000011920929,
+          "engine.mixture_ratio": 1.0,
+          "engine.fuel_pump": false,
+          "engine.oil_pressure_psi": 73.57099151611328,
+          "wing.flap_ratio": 0.0,
+          "fuel.total_lb": 158.0900212841162,
+          "fuel.selector_position": 4.0,
+          "lighting.beacon": true,
+          "lighting.strobe": true,
+          "lighting.landing": true,
+          "lighting.navigation": true,
+          "lighting.taxi": true,
+          "automation.autopilot_engaged": false,
+          "pilot_input.pitch": 0.0,
+          "pilot_input.roll": 0.0,
+          "pilot_input.yaw": 0.0,
+          "ground.speed_mps": 45.19278335571289,
+          "controls.parking_brake_ratio": 0.0,
+          "engine.running": true,
+          "engine.rpm": 1925.839599609375,
+          "airframe.on_ground": false,
+          "gear.nose_compression_m": 0.0,
+          "gear.left_compression_m": 0.0,
+          "gear.right_compression_m": 0.0,
+          "controls.elevator_trim_ratio": 0.07000000029802322,
+          "instruments.barometer_inhg": 29.920000076293945,
+          "instruments.vacuum_inhg": 5.0640549659729,
+          "controls.left_brake_ratio": 0.0,
+          "controls.right_brake_ratio": 0.0,
+          "weather.wind_speed_kt": 0.0,
+          "weather.wind_direction_deg": 0.0,
+          "weather.temperature_c": 17.37283706665039,
+          "weather.sea_level_pressure_inhg": 29.920000076293945,
+          "weather.visibility_m": 160934.40625,
+          "position.latitude_deg": 43.45854568481445,
+          "position.longitude_deg": -80.387939453125,
+          "aircraft.icao": "C172",
+          "rates.roll_deg_s": 0.11052680760622025,
+          "rates.pitch_deg_s": 0.45306456089019775,
+          "rates.yaw_deg_s": 0.08716689795255661,
+          "aero.sideslip_deg": -0.07003239542245865,
+          "navigation.track_true_deg": 64.94274139404297,
+          "navigation.heading_true_deg": 65.1526870727539,
+          "aero.angle_of_attack_deg": 2.031928062438965,
+          "aero.air_density_kg_m3": 1.0490282773971558,
+          "airframe.mass_kg": 909.2896728515625,
+          "aero.aircraft_upward_force_n": 9184.6943359375,
+          "aero.aircraft_backward_force_n": 413.04046630859375,
+          "aero.aircraft_side_force_n": -16.422719955444336,
+          "airframe.normal_g_indicated": 1.0319255590438843,
+          "altitude.geometric_msl_m": 1221.96142578125
+        },
+        "source": "xpc",
+        "stale_signals": []
+      }
+    },
+    {
+      "event": "pause_verified",
+      "utc": "2026-11-18T13:45:36.190274+00:00",
+      "paused": true
+    },
+    {
+      "event": "finished",
+      "utc": "2026-11-18T13:45:36.191271+00:00",
+      "report": {
+        "run_id": "TURN-LIFT-20261118-BANK04-B1",
+        "status": "COMPLETED_MEASUREMENTS",
+        "config": {
+          "run_id": "TURN-LIFT-20261118-BANK04-B1",
+          "mode": "validate",
+          "navigation": null,
+          "turn_lift_gain_deg_per_g": 5.345,
+          "altitude_ft": 4000.0,
+          "airspeed_kt": 90.0,
+          "settle_s": 30.0,
+          "test_s": 144.0,
+          "sample_period_s": 0.1,
+          "pulse_amplitude": 0.04,
+          "pulse_segment_s": 1.0,
+          "bank_targets_deg": [
+            0.0,
+            -5.0,
+            0.0,
+            5.0,
+            0.0,
+            -10.0,
+            0.0,
+            10.0,
+            0.0
+          ],
+          "bank_hold_s": 16.0,
+          "maximum_bank_deg": 22.0,
+          "maximum_sideslip_deg": 10.0,
+          "maximum_altitude_error_ft": 250.0
+        },
+        "control_writes": 1494,
+        "cleanup_errors": [],
+        "authority_state": "RELEASED"
+      }
+    }
+  ],
+  "analysis": {
+    "run_id": "TURN-LIFT-20261118-BANK04-B1",
+    "run_status": "COMPLETED_MEASUREMENTS",
+    "source": "xplane_live",
+    "samples_sha256": "69a671fe786c43825311dce87053d83fd78ea0c8586d409eb66e08e5543fb9ca",
+    "configuration": {
+      "experiment": {
+        "run_id": "TURN-LIFT-20261118-BANK04-B1",
+        "mode": "validate",
+        "navigation": null,
+        "turn_lift_gain_deg_per_g": 5.345,
+        "altitude_ft": 4000.0,
+        "airspeed_kt": 90.0,
+        "settle_s": 30.0,
+        "test_s": 144.0,
+        "sample_period_s": 0.1,
+        "pulse_amplitude": 0.04,
+        "pulse_segment_s": 1.0,
+        "bank_targets_deg": [
+          0.0,
+          -5.0,
+          0.0,
+          5.0,
+          0.0,
+          -10.0,
+          0.0,
+          10.0,
+          0.0
+        ],
+        "bank_hold_s": 16.0,
+        "maximum_bank_deg": 22.0,
+        "maximum_sideslip_deg": 10.0,
+        "maximum_altitude_error_ft": 250.0
+      },
+      "pitch_hash": "a3f15a4ed296983d17cd5540d3e74139075eec714b3ee268d368af94eea44819",
+      "roll_manifest": {
+        "control_model_id": "hess_roll",
+        "version": "0.1.0-dev",
+        "validation_status": "simulator_identified_local",
+        "parameters": {
+          "controller_version": "0.1.0-dev",
+          "profile_id": "roll-engineering",
+          "profile_version": "0.1.0",
+          "skill_level": 0.5,
+          "tau0_s": 0.12,
+          "tau1_s": 0.06,
+          "ke": 0.6,
+          "kedot": 0.15,
+          "sigma_mode": "hard_switch",
+          "sigma_threshold": 10.0,
+          "sigma_beta": 8.0,
+          "k1": 0.12,
+          "t1_s": 0.1,
+          "k2_true": 0.2,
+          "t2_true_s": 0.35,
+          "alpha_m": 1.0,
+          "delta_t2_s": 0.0,
+          "internal_model_k": 2,
+          "neuromuscular_frequency_rad_s": 10.0,
+          "neuromuscular_damping": 0.707,
+          "remnant_rms_n": 0.006,
+          "remnant_bandwidth_hz": 1.5,
+          "remnant_seed": 84,
+          "error_rate_method": "low_pass_filtered_derivative",
+          "error_rate_filter_cutoff_hz": 1.5,
+          "perceptual_error_deadband_deg": 0.1,
+          "perceptual_error_rate_deadband_deg_s": 0.2,
+          "yde_gain": 1.0,
+          "max_pilot_output_n": 3.0
+        },
+        "mapping": {
+          "gain_ratio_per_n": 0.04,
+          "sign": 1,
+          "bias": -0.0021872734019648095,
+          "deadzone_n": 0.0
+        },
+        "guidance": {
+          "mode": "bank_hold",
+          "heading_gain_per_s": 0.12,
+          "turn_rate_limit_deg_s": 3.0,
+          "bank_limit_deg": 15.0,
+          "approach_bank_limit_deg": 10.0,
+          "reference_tau_s": 0.5,
+          "reference_rate_deg_s": 5.0,
+          "minimum_tas_kt": 55.0,
+          "minimum_groundspeed_mps": 5.0,
+          "minimum_agl_ft": 300.0,
+          "lookahead_time_s": 12.0,
+          "minimum_lookahead_m": 100.0,
+          "maximum_wind_angle_deg": 60.0
+        },
+        "execution": {
+          "core_period_s": 0.02,
+          "composition": "direct",
+          "blend_fraction": 0.15,
+          "authority_ramp_s": 2.0,
+          "output_limit": 0.18,
+          "output_rate_per_s": 0.4,
+          "output_acceleration_per_s2": 1.0,
+          "maximum_roll_rate_deg_s": 30.0,
+          "maximum_sideslip_deg": 10.0,
+          "maximum_sample_gap_s": 0.3,
+          "enabled_phases": [
+            "CLIMB",
+            "LEVEL_OFF",
+            "CRUISE",
+            "RETURN",
+            "DESCENT"
+          ]
+        }
+      },
+      "controller_hash": "c1650442371ee93a19fe25b4a20d9eb53f778da9e1c6a8c44275a0f78c1ceee2",
+      "aircraft_package_hash": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+      "aircraft_file_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+      "observation_datarefs": {
+        "aero.angle_of_attack_deg": "sim/flightmodel/position/alpha",
+        "aero.air_density_kg_m3": "sim/weather/rho",
+        "airframe.mass_kg": "sim/flightmodel/weight/m_total",
+        "aero.aircraft_upward_force_n": "sim/flightmodel/forces/fnrml_aero",
+        "aero.aircraft_backward_force_n": "sim/flightmodel/forces/faxil_aero",
+        "aero.aircraft_side_force_n": "sim/flightmodel/forces/fside_aero",
+        "airframe.normal_g_indicated": "sim/flightmodel/forces/g_nrml",
+        "altitude.geometric_msl_m": "sim/flightmodel/position/elevation"
+      },
+      "acceptance_criteria": {
+        "tail_window_s": 5.0,
+        "tail_bank_mae_deg": 0.5,
+        "tail_mean_absolute_bank_bias_deg": 0.5,
+        "tail_bank_rmse_deg": 1.0,
+        "overshoot_deg": 2.0,
+        "settling_band_deg": 1.0,
+        "settling_time_s": 5.0,
+        "force_limit_fraction": 0.05,
+        "maximum_continuous_force_limit_s": 0.5,
+        "pitch_tracking_rmse_deg": 1.0,
+        "maximum_altitude_error_ft": 100.0,
+        "maximum_airspeed_loss_kt": 5.0,
+        "maximum_sideslip_deg": 5.0
+      },
+      "navigation_acceptance_criteria": null,
+      "roll_calibration": {
+        "calibration_id": "XP11-C172-ROLL-20261018-BANK-VALIDATED-R1",
+        "aircraft_id": "xplane11.laminar.c172sp.steam",
+        "aircraft_package_hash": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+        "controller_hash": "c1650442371ee93a19fe25b4a20d9eb53f778da9e1c6a8c44275a0f78c1ceee2",
+        "evidence_path": "C:\\Users\\fly0711\\Desktop\\digital-pilot-handoff-20260901-core\\digital-pilot\\configs\\calibrations\\hess_roll\\c172-20261018\\validation.json",
+        "evidence_sha256": "49cee7c9263e202c1720b2f1fd96d8f4705b38da52ec285def9a353cf79471ea",
+        "aircraft_file_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+        "minimum_tas_kt": 88.0,
+        "maximum_tas_kt": 93.0,
+        "simulator_only": true
+      }
+    },
+    "state_metrics": {
+      "samples": 1236,
+      "maximum_sample_dt_s": 0.1309814453125,
+      "raw_target_tracking_rmse_deg": 2.2967052555068816,
+      "minimum_tas_kt": 90.0210427910145,
+      "maximum_tas_kt": 91.55516160810794,
+      "minimum_ias_kt": 83.2325668334961,
+      "maximum_ias_kt": 84.66632080078125,
+      "maximum_airspeed_loss_kt": 0.0,
+      "maximum_abs_bank_deg": 10.419487953186035,
+      "maximum_roll_rate_deg_s": 4.858665466308594,
+      "maximum_sideslip_deg": 0.5977664589881897,
+      "maximum_altitude_error_ft": 49.089599609375,
+      "pitch_tracking_rmse_deg": 0.1593369152134377,
+      "roll_readback_max_error": 3.7045843198635353e-09,
+      "shaped_reference_tracking_rmse_deg": 1.2301049462020432
+    },
+    "authority_state": "RELEASED",
+    "cleanup_errors": [],
+    "criteria": {
+      "tail_window_s": 5.0,
+      "tail_bank_mae_deg": 0.5,
+      "tail_mean_absolute_bank_bias_deg": 0.5,
+      "tail_bank_rmse_deg": 1.0,
+      "overshoot_deg": 2.0,
+      "settling_band_deg": 1.0,
+      "settling_time_s": 5.0,
+      "force_limit_fraction": 0.05,
+      "maximum_continuous_force_limit_s": 0.5,
+      "pitch_tracking_rmse_deg": 1.0,
+      "maximum_altitude_error_ft": 100.0,
+      "maximum_airspeed_loss_kt": 5.0,
+      "maximum_sideslip_deg": 5.0
+    },
+    "steps": [
+      {
+        "target_deg": 0.0,
+        "tail_mean_absolute_bank_bias_deg": 0.13331505979076277,
+        "tail_bank_mae_deg": 0.13331505979076277,
+        "tail_bank_rmse_deg": 0.13334255015185928,
+        "overshoot_deg": 0.003219475969672203,
+        "settling_time_s": 0.0,
+        "passed": true
+      },
+      {
+        "target_deg": -5.0,
+        "tail_mean_absolute_bank_bias_deg": 0.27342460496301385,
+        "tail_bank_mae_deg": 0.27342460496301385,
+        "tail_bank_rmse_deg": 0.27345600103718565,
+        "overshoot_deg": 0.2837224006652832,
+        "settling_time_s": 2.232421875,
+        "passed": true
+      },
+      {
+        "target_deg": 0.0,
+        "tail_mean_absolute_bank_bias_deg": 0.12591182784477953,
+        "tail_bank_mae_deg": 0.12591182784477953,
+        "tail_bank_rmse_deg": 0.12593268474060412,
+        "overshoot_deg": 0.0,
+        "settling_time_s": 2.3408203125,
+        "passed": true
+      },
+      {
+        "target_deg": 5.0,
+        "tail_mean_absolute_bank_bias_deg": 0.2317898904750024,
+        "tail_bank_mae_deg": 0.2317898904750024,
+        "tail_bank_rmse_deg": 0.23179655376648234,
+        "overshoot_deg": 0.2353954315185547,
+        "settling_time_s": 2.264404296875,
+        "passed": true
+      },
+      {
+        "target_deg": 0.0,
+        "tail_mean_absolute_bank_bias_deg": 0.07843403981850562,
+        "tail_bank_mae_deg": 0.07843403981850562,
+        "tail_bank_rmse_deg": 0.08380472657281764,
+        "overshoot_deg": 0.11910869926214218,
+        "settling_time_s": 2.20068359375,
+        "passed": true
+      },
+      {
+        "target_deg": -10.0,
+        "tail_mean_absolute_bank_bias_deg": 0.4145088269512716,
+        "tail_bank_mae_deg": 0.4145088269512716,
+        "tail_bank_rmse_deg": 0.4145152429121612,
+        "overshoot_deg": 0.41948795318603516,
+        "settling_time_s": 3.0562744140625,
+        "passed": true
+      },
+      {
+        "target_deg": 0.0,
+        "tail_mean_absolute_bank_bias_deg": 0.12474914748558959,
+        "tail_bank_mae_deg": 0.12474914748558959,
+        "tail_bank_rmse_deg": 0.12478966751833781,
+        "overshoot_deg": 0.0,
+        "settling_time_s": 3.2265625,
+        "passed": true
+      },
+      {
+        "target_deg": 10.0,
+        "tail_mean_absolute_bank_bias_deg": 0.37292901415555335,
+        "tail_bank_mae_deg": 0.37292901415555335,
+        "tail_bank_rmse_deg": 0.3729440683049412,
+        "overshoot_deg": 0.38147830963134766,
+        "settling_time_s": 2.971923828125,
+        "passed": true
+      },
+      {
+        "target_deg": 0.0,
+        "tail_mean_absolute_bank_bias_deg": 0.07401405305509437,
+        "tail_bank_mae_deg": 0.07401405305509437,
+        "tail_bank_rmse_deg": 0.0794977173866586,
+        "overshoot_deg": 0.11969823390245438,
+        "settling_time_s": 3.0872802734375,
+        "passed": true
+      }
+    ],
+    "checks": {
+      "pitch_tracking_rmse_deg": true,
+      "maximum_altitude_error_ft": true,
+      "maximum_airspeed_loss_kt": true,
+      "maximum_sideslip_deg": true,
+      "force_limit_fraction": true,
+      "maximum_continuous_force_limit_s": true,
+      "all_bank_steps": true,
+      "completed": true,
+      "authority_released": true,
+      "control_readback": true,
+      "hess_roll_active": true
+    },
+    "force_limit_fraction": 0.004445679355376484,
+    "maximum_continuous_force_limit_s": 0.36000000000000004,
+    "accepted": true
+  },
+  "samples_archive": "BANK04-B1.samples.jsonl.gz",
+  "samples_sha256": "69a671fe786c43825311dce87053d83fd78ea0c8586d409eb66e08e5543fb9ca",
+  "archive_sha256": "1ef85fd732ce0d0563306ed8da653ff807fb891cd50dab216c57f45667fa7687"
+}
