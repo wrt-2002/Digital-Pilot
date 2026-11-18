@@ -833,6 +833,8 @@ def mission_pitch_reference(
     config: FullMissionConfig,
     guidance: MissionGuidance,
     snapshot: AircraftStateSnapshot,
+    *,
+    cruise_pitch_offset_deg: float = 0.0,
 ) -> float:
     """Resolve mission energy/altitude semantics into the pitch reference both controllers track."""
 
@@ -854,6 +856,8 @@ def mission_pitch_reference(
         altitude_error = guidance.target_altitude_ft - _numeric(snapshot, "altitude.msl_ft")
         vertical_speed = _numeric(snapshot, "vertical_speed.fpm")
         desired_pitch += altitude_error * 0.01 - vertical_speed * 0.002
+        if guidance.phase is MissionPhaseState.CRUISE:
+            desired_pitch += cruise_pitch_offset_deg
         return max(-5.0, min(8.0, desired_pitch))
     return desired_pitch
 

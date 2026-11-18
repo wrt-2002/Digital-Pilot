@@ -20,6 +20,7 @@ from digital_pilot.full_mission import (
     CognitiveMissionTrace,
     FullMissionConfig,
     MissionGuidance,
+    MissionPhaseState,
     mission_pitch_reference,
 )
 from digital_pilot.types import (
@@ -75,6 +76,7 @@ class HessMissionController:
         roll_live_write_approved: bool = False,
         aircraft_package_hash: str | None = None,
         aircraft_file_hash: str | None = None,
+        turn_lift_gain_deg_per_g: float | None = None,
     ) -> None:
         if not math.isfinite(control_period_s) or control_period_s <= 0.0:
             raise ValueError("Hess mission control period must be finite and positive")
@@ -92,6 +94,7 @@ class HessMissionController:
         self.cognitive_update_period_s = float(cognitive_update_period_s)
         self.guidance_valid_for_s = float(guidance_valid_for_s)
         self.pitch_reference_filter_tau_s = float(pitch_reference_filter_tau_s)
+        self.turn_lift_gain_deg_per_g = turn_lift_gain_deg_per_g
         if live_write_approved and (not mapping.calibrated or not calibration_id):
             raise ValueError(
                 "Live Hess approval requires a calibrated mapping and calibration ID"
@@ -198,14 +201,6 @@ class HessMissionController:
             raise RuntimeError("Cognitive production selection differs from mission guidance")
         self.last_cognitive_trace = trace
         raw_pitch_reference = mission_pitch_reference(self.config, guidance, snapshot)
-        if self._filtered_pitch_reference_deg is None:
-            pitch_reference = raw_pitch_reference
-        else:
-            alpha = 1.0 - math.exp(-dt_s / self.pitch_reference_filter_tau_s)
-            pitch_reference = self._filtered_pitch_reference_deg + alpha * (
-                raw_pitch_reference - self._filtered_pitch_reference_deg
-            )
-        self._filtered_pitch_reference_deg = float(pitch_reference)
         current_time_s = (
             snapshot.simulator_time_s
             if snapshot.simulator_time_s is not None
@@ -231,16 +226,44 @@ class HessMissionController:
         if command is not None:
             self._last_guidance = guidance
             self._last_cognitive_update_s = current_time_s
+        roll_reference = (
+            self.roll_channel.prepare(guidance, snapshot, dt_s, intent=lateral_intent)
+            if self.roll_channel is not None else None
+        )
+        turn_lift_trace = {}
+        gain = self.turn_lift_gain_deg_per_g
+        if gain is not None:
+            excess_load_factor = 0.0
+            if guidance.phase is MissionPhaseState.CRUISE and roll_reference is not None:
+                excess_load_factor = 1.0 / math.cos(math.radians(roll_reference)) - 1.0
+            baseline_pitch = raw_pitch_reference
+            offset = gain * excess_load_factor
+            if offset != 0.0:
+                raw_pitch_reference = mission_pitch_reference(
+                    self.config, guidance, snapshot, cruise_pitch_offset_deg=offset,
+                )
+            turn_lift_trace["turn_lift_feedforward"] = {
+                "gain_deg_per_g": gain,
+                "bank_reference_deg": roll_reference,
+                "excess_load_factor_g": excess_load_factor,
+                "base_pitch_reference_deg": baseline_pitch,
+                "requested_offset_deg": offset,
+                "applied_offset_deg": raw_pitch_reference - baseline_pitch,
+            }
+        if self._filtered_pitch_reference_deg is None:
+            pitch_reference = raw_pitch_reference
+        else:
+            alpha = 1.0 - math.exp(-dt_s / self.pitch_reference_filter_tau_s)
+            pitch_reference = self._filtered_pitch_reference_deg + alpha * (
+                raw_pitch_reference - self._filtered_pitch_reference_deg
+            )
+        self._filtered_pitch_reference_deg = float(pitch_reference)
         held_command = held_intent.model_copy(
             update={
                 "target": held_intent.target.model_copy(
                     update={"pitch_deg": pitch_reference}
                 )
             }
-        )
-        roll_reference = (
-            self.roll_channel.prepare(guidance, snapshot, dt_s, intent=lateral_intent)
-            if self.roll_channel is not None else None
         )
         legacy_output = self.legacy.compute(
             guidance,
@@ -369,6 +392,7 @@ class HessMissionController:
                 "pitch": final_pitch,
                 "metadata": {
                     **output.metadata,
+                    **turn_lift_trace,
                     "cognitive_trace_id": trace.trace_id,
                     "cognitive_snapshot_sequence": trace.snapshot_sequence,
                     "production_rule_id": trace.production_rule_id,
