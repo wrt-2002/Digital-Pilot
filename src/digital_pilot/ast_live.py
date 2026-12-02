@@ -52,7 +52,12 @@ CONTROLS = {
 PAUSE = "sim/time/paused"
 PAUSE_TOGGLE = "sim/operation/pause_toggle"
 RESET_FLIGHT = "sim/operation/reset_flight"
-AstOperation = Literal["reset", "calibration", "1A"]
+AstOperation = Literal["reset", "reset_1B", "calibration", "1A", "1B"]
+WIND_SPEED_REFS = tuple(f"sim/weather/wind_speed_kt[{index}]" for index in range(3))
+WIND_HEADING_REFS = tuple(f"sim/weather/wind_direction_degt[{index}]" for index in range(3))
+WIND_CONTROL_REFS = {*WIND_SPEED_REFS, *WIND_HEADING_REFS}
+CROSSWIND_SHIFT_S = 0.5
+CROSSWIND_LIMIT_KT = 13.0
 BRAKE = "sim/cockpit2/controls/parking_brake_ratio"
 SERVOS = "sim/cockpit2/autopilot/servos_on"
 JOYSTICK_OVERRIDE = "sim/operation/override/override_joystick"
@@ -69,6 +74,7 @@ SURFACES = {
 OBSERVATIONS = {
     **C172_AIR_DATA_OBSERVATIONS,
     "ast.wind_speed_kt": "sim/cockpit2/gauges/indicators/wind_speed_kts",
+    "ast.wind_heading_deg_mag": "sim/cockpit2/gauges/indicators/wind_heading_deg_mag",
     "ast.override_joystick": JOYSTICK_OVERRIDE,
     **{
         f"ast.override_joystick_{axis}": f"{JOYSTICK_OVERRIDE}_{axis}"
@@ -209,7 +215,12 @@ def initial_climb_bank_reference(
     return clip(math.degrees(math.atan2(rightward_acceleration, 9.80665)), 12.0)
 
 
-def verify_common(snapshot: AircraftStateSnapshot, *, allow_paused: bool = False) -> None:
+def verify_common(
+    snapshot: AircraftStateSnapshot,
+    *,
+    allow_paused: bool = False,
+    maximum_wind_kt: float = 0.5,
+) -> None:
     if snapshot.aircraft_identity_token != C172_STEAM_TOKEN:
         raise ValueError("Laminar C172SP identity changed")
     if snapshot.stale_signals:
@@ -219,8 +230,8 @@ def verify_common(snapshot: AircraftStateSnapshot, *, allow_paused: bool = False
         raise ValueError("Simulator pause state disallows the requested operation")
     if snapshot.signals.get("automation.autopilot_engaged") is not False:
         raise ValueError("Autopilot is active or unavailable")
-    if number(snapshot, "ast.wind_speed_kt") > 0.5:
-        raise ValueError("AST 1A requires calm weather")
+    if not 0.0 <= number(snapshot, "ast.wind_speed_kt") <= maximum_wind_kt:
+        raise ValueError("Wind is outside the verified scenario envelope")
     if any(number(snapshot, key) != 0 for key in OBSERVATIONS if key.startswith("ast.override_")):
         raise ValueError("Joystick override is already active")
     if number(snapshot, "simulator.planepath_override") != 0:
@@ -236,8 +247,9 @@ def verify_start(
     *,
     allow_paused: bool = False,
     settling_reset: bool = False,
+    maximum_wind_kt: float = 0.5,
 ) -> None:
-    verify_common(snapshot, allow_paused=allow_paused)
+    verify_common(snapshot, allow_paused=allow_paused, maximum_wind_kt=maximum_wind_kt)
     along, cross = runway_position(mission, snapshot)
     if not -10.0 <= along <= 60.0 or abs(cross) > 6.0:
         raise ValueError("C172SP must be near the CYKF 26 threshold and centerline")
@@ -454,13 +466,13 @@ class AstExercise:
                 return
         raise RuntimeError("Pause command did not read back")
 
-    async def ensure_running(self) -> None:
+    async def ensure_running(self, *, maximum_wind_kt: float = 0.5) -> None:
         snapshot = await self.snapshot()
-        verify_start(self.mission, snapshot, allow_paused=True)
+        verify_start(self.mission, snapshot, allow_paused=True, maximum_wind_kt=maximum_wind_kt)
         if snapshot.signals["simulator.paused"] is True:
             await self.set_paused(False)
             snapshot = await self.snapshot()
-        verify_start(self.mission, snapshot)
+        verify_start(self.mission, snapshot, maximum_wind_kt=maximum_wind_kt)
 
     async def set_brake(self, enabled: bool) -> None:
         target = float(enabled)
@@ -545,7 +557,35 @@ class AstExercise:
         await self.gateway.write_controls(self.authority.issue_permit(neutral), neutral)
         self.audit({"event": "safety_neutral_sent", "controls": control_values(neutral)})
 
-    async def reset_takeoff(self) -> dict[str, Any]:
+    async def set_wind_layer(
+        self,
+        refs: tuple[str, ...],
+        value: float,
+    ) -> tuple[tuple[float, ...], ...]:
+        maximum = 360.0 if refs == WIND_HEADING_REFS else CROSSWIND_LIMIT_KT
+        if not refs or set(refs) - WIND_CONTROL_REFS or not 0.0 <= value < maximum:
+            raise PermissionError("Wind stimulus is outside the AST allowlist")
+        values = (value,)
+        for ref in refs:
+            permit = self.authority.issue_dataref_permit(ref, values)
+            await self.gateway.write_dataref(permit, ref, values)
+        readback = await read_finite(self.reader, refs)
+        if any(len(row) != 1 or abs(row[0] - value) > 0.1 for row in readback):
+            raise RuntimeError(f"Wind layer setting did not read back: {refs[0]}, {readback}")
+        self.audit(
+            {"event": "wind_layer_input", "refs": refs, "target": value, "readback": readback}
+        )
+        return readback
+
+    def verify_crosswind(self, snapshot: AircraftStateSnapshot) -> None:
+        expected = (self.mission.runway.magnetic_heading_deg + 90.0) % 360.0
+        wind_heading = number(snapshot, "ast.wind_heading_deg_mag")
+        if abs(wrapped_degrees(expected, wind_heading)) > 12.0:
+            raise RuntimeError("1B wind is not from the right of the runway")
+        if not 6.5 <= number(snapshot, "ast.wind_speed_kt") <= 11.5:
+            raise RuntimeError("1B actual crosswind is outside the 9 +/- 2 kt stimulus")
+
+    async def reset_takeoff(self, *, crosswind: bool = False) -> dict[str, Any]:
         """Restore the simulator's start on the current runway with a bounded permit."""
         await self.set_paused(True)
         state = await release_snapshot(self.reader)
@@ -579,8 +619,26 @@ class AstExercise:
             await asyncio.sleep(2.0)
             settled = await self.snapshot()
             verify_start(self.mission, settled)
+            if crosswind:
+                (real_weather,) = await read_finite(
+                    self.reader, ("sim/weather/use_real_weather_bool",)
+                )
+                if real_weather != (0.0,):
+                    raise RuntimeError("1B requires the manual X-Plane weather source")
+                wind_heading_true = (self.mission.runway.true_heading_deg + 90.0) % 360.0
+                await self.set_wind_layer(WIND_HEADING_REFS, wind_heading_true)
+                await self.set_wind_layer(WIND_SPEED_REFS, 9.0)
+                await asyncio.sleep(1.0)
+                settled = await self.snapshot()
+                verify_start(self.mission, settled, maximum_wind_kt=CROSSWIND_LIMIT_KT)
+                self.verify_crosswind(settled)
             along, cross = runway_position(self.mission, settled)
-            return {"runway_along_m": along, "runway_cross_m": cross, "normal_physics": True}
+            return {
+                "runway_along_m": along,
+                "runway_cross_m": cross,
+                "normal_physics": True,
+                "wind_speed_kt": number(settled, "ast.wind_speed_kt"),
+            }
         raise RuntimeError(f"Runway start did not settle: {last_error}")
 
     async def calibrate(self) -> dict[str, Any]:
@@ -687,19 +745,41 @@ class AstExercise:
         recent_climb = []
         previous_time = None
         phase_started = None
-        await self.ensure_running()
+        crosswind = authorization.operation == "1B"
+        wind_limit = CROSSWIND_LIMIT_KT if crosswind else 0.5
+        await self.ensure_running(maximum_wind_kt=wind_limit)
+        if crosswind:
+            self.verify_crosswind(await self.snapshot())
         await self.set_brake(False)
         start = time.monotonic()
+        first_clock = None
+        gust_interval = -1
+        wind_observed = []
         for index in range(650):
             await asyncio.sleep(max(0, start + SAMPLE_PERIOD_S * index - time.monotonic()))
             snapshot = await self.snapshot()
-            verify_common(snapshot)
+            verify_common(snapshot, maximum_wind_kt=wind_limit)
             self.verify_pilot(snapshot)
             clock = number(snapshot, "simulator.time_s")
             dt = SAMPLE_PERIOD_S if previous_time is None else clock - previous_time
             if not 0 < dt <= MAXIMUM_GAP_S:
                 raise RuntimeError(f"AST XPC/sample continuity lost: dt={dt:.3f} s")
             previous_time = clock
+            if crosswind:
+                self.verify_crosswind(snapshot)
+                wind_observed.append(number(snapshot, "ast.wind_speed_kt"))
+                if first_clock is None:
+                    first_clock = clock
+                current_interval = int((clock - first_clock) / CROSSWIND_SHIFT_S)
+                if current_interval > gust_interval:
+                    gust_interval = current_interval
+                    # The fixed seed specifies phase for the repeatable sinusoidal stimulus.
+                    phase_seed = 20261202 % 360
+                    gust = 2.0 * math.sin(
+                        math.tau * (current_interval * CROSSWIND_SHIFT_S) / 8
+                        + math.radians(phase_seed)
+                    )
+                    await self.set_wind_layer(WIND_SPEED_REFS, 9.0 + gust)
             ground = snapshot.signals["airframe.on_ground"] is True
             agl = number(snapshot, "altitude.agl_ft")
             ias = ast_control_ias(snapshot, ground_takeoff=phase is MissionPhaseState.TAKEOFF_ROLL)
@@ -806,5 +886,10 @@ class AstExercise:
                     "max_abs_cross_track_m": max_cross,
                     "max_abs_sideslip_deg": max_beta,
                     "rotation_to_initial_climb": True,
+                    **(
+                        {"measured_wind_kt": [min(wind_observed), max(wind_observed)]}
+                        if wind_observed
+                        else {}
+                    ),
                 }
         raise RuntimeError("AST 1A did not complete within its 65-second window")
