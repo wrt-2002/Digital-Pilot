@@ -1,0 +1,381 @@
+{
+  "run_id": "AST-RO-20261202-04",
+  "branch": "feature/ast-dm-4axis-spm",
+  "git_commit_sha": "3e6d4145d8b27cec135f4fe82ca0ec4fa0f850ab",
+  "checked_out_report_only_head": "eb06dc4886ccd1fa87315f60c0128d9b740119ab",
+  "timestamp_utc": "2026-12-02T11:28:31.863760+00:00",
+  "validation_level": "xplane_readonly_shadow_only",
+  "overall_verdict": "BLOCKED",
+  "diagnosis_status": "confirmed",
+  "simulator_control_validation_status": "blocked_missing_ast_live_runner_matching_calibration_and_authorization",
+  "environment_fingerprint": {
+    "xplane_root_path_sha256": "41002b1bebc409d36c3cbf22758130938e0cca66f25ca4998f16968e5d8d693a",
+    "xplane_version": "11.55r2",
+    "aircraft_identity": "xplane11.laminar.c172sp.steam:C172",
+    "acf_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+    "ias_lua_path": "Aircraft/Laminar Research/Cessna 172SP/plugins/xlua/scripts/c172_IAS/c172_IAS.lua",
+    "ias_lua_sha256": "a7e9027619066edd00ccfc1a132573c1f9352728b6dda660956fe541b0b11927",
+    "xpc_host": "127.0.0.1",
+    "xpc_port": 49009,
+    "native_rref_port": 49000,
+    "sample_hz": null,
+    "max_dt_s": 0.1209716796875,
+    "max_dt_clock": "simulator_time_during_replay_capture"
+  },
+  "root_cause": {
+    "source": "Laminar C172SP bundled c172_IAS Lua after_physics",
+    "below_70_cas": "IAS = 1.3 * CAS - 21",
+    "at_or_above_70_cas": "IAS = CAS",
+    "project_mapping": "raw IAS in knots, scale=1, offset=0",
+    "material_defect": "FourAxisSPM assumes every valid IAS is nonnegative",
+    "source_file_lines": {
+      "override": 31,
+      "formula": 41
+    },
+    "evidence": {
+      "cas_kt": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "pilot_ias_kt": {
+        "xpc_count": 12,
+        "native_max": -21,
+        "native_count": 14,
+        "native_min": -21,
+        "xpc_min": -21,
+        "xpc_max": -21
+      },
+      "flightmodel_ias_kt": {
+        "xpc_count": 12,
+        "native_max": -21,
+        "native_count": 14,
+        "native_min": -21,
+        "xpc_min": -21,
+        "xpc_max": -21
+      },
+      "flightmodel_ias2_kt": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "copilot_ias_kt": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "true_airspeed_mps": {
+        "xpc_count": 12,
+        "native_max": 0.0004736555856652558,
+        "native_count": 14,
+        "native_min": 0.000039285961975110695,
+        "xpc_min": 0.000014696326616103761,
+        "xpc_max": 0.00043219735380262136
+      },
+      "groundspeed_mps": {
+        "xpc_count": 12,
+        "native_max": 0.00047365561476908624,
+        "native_count": 14,
+        "native_min": 0.0000392859656130895,
+        "xpc_min": 0.000014696326616103761,
+        "xpc_max": 0.0004321973829064518
+      },
+      "wind_mps": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "on_ground": {
+        "xpc_count": 12,
+        "native_max": 1,
+        "native_count": 14,
+        "native_min": 1,
+        "xpc_min": 1,
+        "xpc_max": 1
+      },
+      "paused": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "override_ias": {
+        "xpc_count": 12,
+        "native_max": 1,
+        "native_count": 14,
+        "native_min": 1,
+        "xpc_min": 1,
+        "xpc_max": 1
+      },
+      "pitot_blockage_mode": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "static_blockage_mode": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "static_error_mode": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "pitot_ice_ratio": {
+        "xpc_count": 12,
+        "native_max": 0,
+        "native_count": 14,
+        "native_min": 0,
+        "xpc_min": 0,
+        "xpc_max": 0
+      },
+      "brake_ratio": {
+        "xpc_count": 12,
+        "native_max": 1,
+        "native_count": 14,
+        "native_min": 1,
+        "xpc_min": 1,
+        "xpc_max": 1
+      }
+    },
+    "raw_formula_max_error_kt": 0
+  },
+  "offline_prototype": {
+    "frames": 41,
+    "original_finite": 0,
+    "prototype_finite": 41,
+    "original_errors": {
+      "Energy calculation requires nonnegative airspeeds": 41
+    },
+    "raw_pilot_ias_counts": [
+      [
+        -21,
+        41
+      ]
+    ],
+    "pilot_cas_counts": [
+      [
+        0,
+        41
+      ]
+    ],
+    "max_sim_dt_s": 0.1209716796875,
+    "candidate_config_sha256": "29b4733c6be2af075b57209bacc564e9a01fda0f0c3cf49e9d742a23934a2a39",
+    "prototype_edge_cases": {
+      "ground_negative_at_zero_cas": {
+        "expected_control_ias_kt": 0,
+        "observed_control_ias_kt": 0
+      },
+      "ground_negative_at_cas_10": {
+        "expected_control_ias_kt": 0,
+        "observed_control_ias_kt": 0
+      },
+      "normal_zero": {
+        "expected_control_ias_kt": 0,
+        "observed_control_ias_kt": 0
+      },
+      "positive_ias_preserved": {
+        "expected_control_ias_kt": 5,
+        "observed_control_ias_kt": 5
+      },
+      "airborne_negative": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "rotate_negative": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "unexpected_negative_value": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "disagrees_with_cas": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "pitot_failure": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "static_failure": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "unexpected_override": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "nonfinite_ias": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "missing_cas": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "stale_cas": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "stale_ias": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      },
+      "paused": {
+        "expected_control_ias_kt": null,
+        "observed_control_ias_kt": null
+      }
+    },
+    "last_prototype_output": {
+      "axes": {
+        "pitch": -0.05699859595215582,
+        "roll": 0.00036482297358164,
+        "yaw": 0.3803640466433834,
+        "throttle": 1
+      }
+    },
+    "raw_sha256": "8d030d73c2be06d60ddd188ce8cdcd11eb9f399697a408d8de504a3fb4974454",
+    "harness_sha256": "12454823e52b0a6a5b0b5a40f6cebec8ebe75be6b0c13796d571f4c643c1a269",
+    "simulator_control_writes": 0,
+    "testing_scope": "candidate input normalization in memory with captured simulator snapshots",
+    "candidate_uses_test_fixture": true,
+    "production_code_changed": false
+  },
+  "scenarios": [
+    {
+      "scenario_id": "1A",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    },
+    {
+      "scenario_id": "1B",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    },
+    {
+      "scenario_id": "2A",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    },
+    {
+      "scenario_id": "2B",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    }
+  ],
+  "preflight": {
+    "simulator_writes": 0,
+    "ast_live_entry_exists": false,
+    "legacy_strict_entry_models": [
+      "legacy",
+      "hess"
+    ],
+    "closed_loop_authorization_verified": false,
+    "candidate_config_status": "candidate_offline_only"
+  },
+  "raw_logs": [
+    {
+      "path": "test-results/runs/AST-RO-20261202-04/probe-c172-ias.py",
+      "sha256": "1b3d5408eaa96633e5c42f371a30cda998e0a800350008068e8a24c7afda1952"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-04/ias-crosscheck.json",
+      "sha256": "8c90e3b8f1617a8cb7d54c80b08bb140b9fbffc8cc68e7c9b9ca8ff687a4e70b"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-04/replay-ias-input-policy.py",
+      "sha256": "12454823e52b0a6a5b0b5a40f6cebec8ebe75be6b0c13796d571f4c643c1a269"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-04/input-policy-replay.jsonl",
+      "sha256": "8d030d73c2be06d60ddd188ce8cdcd11eb9f399697a408d8de504a3fb4974454"
+    }
+  ],
+  "safe_release_verified": false,
+  "defect_counts": {
+    "P0": 0,
+    "P1": 1,
+    "P2": 0
+  }
+}
