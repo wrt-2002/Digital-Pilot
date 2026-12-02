@@ -11,7 +11,7 @@ import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from digital_pilot.ast_live import (
     OBSERVATIONS,
@@ -19,6 +19,7 @@ from digital_pilot.ast_live import (
     AstCalibration,
     AstExercise,
     AstFingerprint,
+    AstOperation,
     load_controller,
     load_mission,
     release_snapshot,
@@ -60,10 +61,21 @@ def source_fingerprint() -> tuple[str, str]:
     return head, sha.hexdigest()
 
 
-def load_arm(args: argparse.Namespace, operation: Literal["calibration", "1A"]) -> AstAuthorization:
+def load_arm(args: argparse.Namespace, operation: AstOperation) -> AstAuthorization:
     if args.authorization is None:
         raise PermissionError("A local, operator-supplied RUN_ID authorization file is required")
     text = args.authorization.read_text(encoding="utf-8-sig").strip()
+    campaign = None
+    if text.startswith("{"):
+        campaign = json.loads(text)
+        if (
+            campaign.get("simulator_only") is not True
+            or campaign.get("airport") != "CYKF"
+            or campaign.get("runway") != "26"
+            or operation not in campaign.get("operations", [])
+            or not campaign.get("user_instruction")
+        ):
+            raise PermissionError("The local campaign grant does not cover this operation")
     scene = FlightSceneBaseline(
         simulator_desktop_only=True,
         aircraft_id=C172_STEAM_ID,
@@ -86,12 +98,20 @@ def load_arm(args: argparse.Namespace, operation: Literal["calibration", "1A"]) 
     authorization = AstAuthorization(
         run_id=args.run_id,
         operation=operation,
-        basis="explicit_current_message",
-        received_at=datetime.fromtimestamp(args.authorization.stat().st_mtime, UTC),
+        basis="standing_instruction" if campaign else "explicit_current_message",
+        received_at=(
+            datetime.fromisoformat(campaign["received_at_utc"])
+            if campaign
+            else datetime.fromtimestamp(args.authorization.stat().st_mtime, UTC)
+        ),
         aircraft_id=C172_STEAM_ID,
         scene=scene,
-        exact_text=text,
+        exact_text=None if campaign else text,
     )
+    if campaign:
+        authorization = authorization.model_copy(
+            update={"standing_instruction": authorization.expected_text}
+        )
     if not authorization.valid:
         raise PermissionError(
             f"Operator confirmation missing or expired. Expected: {authorization.expected_text}"
@@ -147,7 +167,8 @@ async def run(args: argparse.Namespace) -> int:
     adapter = AircraftAdapter(package, reader, observation_datarefs=OBSERVATIONS)
     mission, config = load_mission(ROOT), load_controller(ROOT)
     initial = await adapter.read_snapshot()
-    verify_start(mission, initial, allow_paused=True)
+    if not args.reset_takeoff:
+        verify_start(mission, initial, allow_paused=True)
     start_state = await release_snapshot(reader)
     if start_state["override_planepath"] != [0] * 20:
         raise PermissionError("Initial position override readback is not neutral")
@@ -179,9 +200,15 @@ async def run(args: argparse.Namespace) -> int:
         return 0
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode != 0:
         raise PermissionError("Commit tracked changes before arming AST live or calibration")
-    operation: Literal["calibration", "1A"] = "calibration" if args.calibrate else "1A"
+    operation: AstOperation
+    if args.reset_takeoff:
+        operation = "reset"
+    elif args.calibrate:
+        operation = "calibration"
+    else:
+        operation = "1A"
     authorization = load_arm(args, operation)
-    if not args.calibrate:
+    if args.execute_1a:
         verify_calibration(args.calibration, fingerprint)
 
     run_dir = RUNS / args.run_id
@@ -193,6 +220,7 @@ async def run(args: argparse.Namespace) -> int:
             "operation": operation,
             "scene_digest": authorization.scene.immutable_digest,
             "authorized_at": authorization.received_at.isoformat(),
+            "authorization_basis": authorization.basis,
             "fingerprint": fingerprint.model_dump(),
             "initial_snapshot": initial.model_dump(mode="json"),
         },
@@ -214,9 +242,12 @@ async def run(args: argparse.Namespace) -> int:
         authority.request_lease(authorization, "G12", ttl_s=480, max_writes=2000)
         report: dict[str, Any] = {"run_id": args.run_id, "operation": operation, "status": "FAIL"}
         try:
-            report["measurements"] = await (
-                exercise.calibrate() if args.calibrate else exercise.takeoff(authorization)
-            )
+            if args.reset_takeoff:
+                report["measurements"] = await exercise.reset_takeoff()
+            elif args.calibrate:
+                report["measurements"] = await exercise.calibrate()
+            else:
+                report["measurements"] = await exercise.takeoff(authorization)
             report["status"] = "PASS"
         except (asyncio.CancelledError, KeyboardInterrupt):
             report["error"] = "Operator interrupted the test"
@@ -261,13 +292,16 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--preflight", action="store_true")
     modes.add_argument("--calibrate", action="store_true")
+    modes.add_argument("--reset-takeoff", action="store_true")
     modes.add_argument("--execute-1a", action="store_true")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--authorization", type=Path)
     parser.add_argument("--calibration", type=Path)
     args = parser.parse_args()
-    if not re.fullmatch(r"AST-(?:LIVE|CAL)-[0-9]{8}-[0-9A-Za-z]{2,12}", args.run_id):
-        parser.error("Expected an AST-LIVE or AST-CAL RUN_ID")
+    if not re.fullmatch(r"AST-(?:LIVE|CAL|SCENE)-[0-9]{8}-[0-9A-Za-z]{2,12}", args.run_id):
+        parser.error("Expected an AST-LIVE, AST-CAL or AST-SCENE RUN_ID")
+    if args.reset_takeoff and not args.run_id.startswith("AST-SCENE-"):
+        parser.error("Scene setup requires an AST-SCENE RUN_ID")
     if args.calibrate and not args.run_id.startswith("AST-CAL-"):
         parser.error("Ground calibration requires an AST-CAL RUN_ID")
     if args.execute_1a and not args.run_id.startswith("AST-LIVE-"):

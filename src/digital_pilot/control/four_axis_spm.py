@@ -63,6 +63,8 @@ class FourAxisSPMConfig(SPMContract):
     flare_preview_pitch_deg: float = Field(default=4.5, ge=0, le=15)
     flare_height_tau_s: float = Field(default=2.0, gt=0)
     rotation_preview_pitch_deg: float = Field(default=2.0, ge=0, le=15)
+    rotation_preview_hold_agl_ft: float = Field(default=25.0, ge=0, le=100)
+    rotation_preview_release_agl_ft: float = Field(default=100.0, gt=0, le=500)
     pitch_preview_gain: float = Field(default=0.35, ge=0, le=5)
     dynamic_pressure_reference_kt: float | None = Field(default=None, gt=0)
     roll_manifest: HessRollManifest
@@ -94,6 +96,8 @@ class FourAxisSPMConfig(SPMContract):
             == self.roll_manifest.execution.core_period_s
         ):
             raise ValueError("Pitch, roll and yaw must share a fixed core period")
+        if self.rotation_preview_release_agl_ft <= self.rotation_preview_hold_agl_ft:
+            raise ValueError("Rotation preview release height must exceed hold height")
         return self
 
 
@@ -143,6 +147,8 @@ class FourAxisPilotController:
         self._lateral = LateralGuidance(cfg.roll_manifest.guidance)
         self._previous: AircraftStateSnapshot | None = None
         self._pitch_reference: float | None = None
+        self._rotation_at_liftoff_deg = 0.0
+        self._initial_climb_highest_agl_ft = 0.0
 
     def _nominal_lateral(self, guidance: MissionGuidance, ground: bool) -> LateralIntent:
         mode = self.config.roll_manifest.guidance.mode
@@ -180,6 +186,18 @@ class FourAxisPilotController:
         if phase in (MissionPhaseState.TAKEOFF_ROLL, MissionPhaseState.ROTATE):
             vr = cfg.yaw_config.rotation_speed_kt
             rotation = cfg.rotation_preview_pitch_deg * min(1.0, max(0.0, (ias / vr - 0.8) / 0.2))
+            self._rotation_at_liftoff_deg = rotation if phase is MissionPhaseState.ROTATE else 0.0
+            self._initial_climb_highest_agl_ft = 0.0
+        elif phase is MissionPhaseState.INITIAL_CLIMB and not ground:
+            self._initial_climb_highest_agl_ft = max(self._initial_climb_highest_agl_ft, agl)
+            release = (
+                (self._initial_climb_highest_agl_ft - cfg.rotation_preview_hold_agl_ft)
+                / (cfg.rotation_preview_release_agl_ft - cfg.rotation_preview_hold_agl_ft)
+            )
+            rotation = self._rotation_at_liftoff_deg * (1.0 - min(1.0, max(0.0, release)))
+        else:
+            self._rotation_at_liftoff_deg = 0.0
+            self._initial_climb_highest_agl_ft = 0.0
         return {
             "base_reference_deg": base,
             "turn_lift_deg": turn,

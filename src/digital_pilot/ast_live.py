@@ -50,6 +50,8 @@ CONTROLS = {
 }
 PAUSE = "sim/time/paused"
 PAUSE_TOGGLE = "sim/operation/pause_toggle"
+RESET_FLIGHT = "sim/operation/reset_flight"
+AstOperation = Literal["reset", "calibration", "1A"]
 BRAKE = "sim/cockpit2/controls/parking_brake_ratio"
 SERVOS = "sim/cockpit2/autopilot/servos_on"
 JOYSTICK_OVERRIDE = "sim/operation/override/override_joystick"
@@ -76,7 +78,7 @@ OBSERVATIONS = {
 
 class AstAuthorization(FlightWriteAuthorization):
     allowed_stages: tuple[Literal["G12", "G13", "G14"], ...] = ("G12",)
-    operation: Literal["calibration", "1A"]
+    operation: AstOperation
 
     @property
     def expected_text(self) -> str:
@@ -88,8 +90,13 @@ class AstAuthorization(FlightWriteAuthorization):
     @property
     def valid(self) -> bool:
         return (
-            self.basis == "explicit_current_message"
-            and self.exact_text == self.expected_text
+            (
+                (self.basis == "explicit_current_message" and self.exact_text == self.expected_text)
+                or (
+                    self.basis == "standing_instruction"
+                    and self.standing_instruction == self.expected_text
+                )
+            )
             and self.scene.all_confirmed
             and self.scene.aircraft_id == self.aircraft_id == C172_STEAM_ID
             and self.scene.airport_icao == "CYKF"
@@ -513,6 +520,38 @@ class AstExercise:
         )
         await self.gateway.write_controls(self.authority.issue_permit(neutral), neutral)
         self.audit({"event": "safety_neutral_sent", "controls": control_values(neutral)})
+
+    async def reset_takeoff(self) -> dict[str, Any]:
+        """Restore the simulator's start on the current runway with a bounded permit."""
+        await self.set_paused(True)
+        state = await release_snapshot(self.reader)
+        if (
+            state["override_planepath"] != list(planepath_override_values(False))
+            or state["autopilot"]
+            or max(map(abs, state["controls"].values())) > 0.02
+            or state["parking_brake_ratio"] < 0.95
+        ):
+            raise PermissionError("Scene reset requires neutral, braked and released controls")
+        permit = self.authority.issue_command_permit(RESET_FLIGHT, "once")
+        await self.gateway.write_command(permit, RESET_FLIGHT, "once")
+        self.audit({"event": "command_write", "command": RESET_FLIGHT})
+        deadline = time.monotonic() + 30.0
+        last_error = "No settled state after restarting the scene"
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+            try:
+                snapshot = await self.snapshot()
+                verify_start(self.mission, snapshot, allow_paused=True)
+            except (RuntimeError, ValueError) as error:
+                last_error = str(error)
+                continue
+            await self.ensure_running()
+            await asyncio.sleep(2.0)
+            settled = await self.snapshot()
+            verify_start(self.mission, settled)
+            along, cross = runway_position(self.mission, settled)
+            return {"runway_along_m": along, "runway_cross_m": cross, "normal_physics": True}
+        raise RuntimeError(f"Runway start did not settle: {last_error}")
 
     async def calibrate(self) -> dict[str, Any]:
         await self.ensure_running()

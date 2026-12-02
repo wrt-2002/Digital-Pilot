@@ -530,3 +530,36 @@ def test_phase1_control_modules_have_no_simulator_or_write_gateway_imports():
                 if isinstance(node, ast.ImportFrom):
                     names.append(node.module or "")
                 assert not any(forbidden.intersection(name.split(".")) for name in names), path
+
+
+def test_rotation_preview_survives_liftoff_then_releases_without_rearming(config):
+    controller = FourAxisPilotController(config)
+    lateral_intent = LateralIntent(mode="wings_level")
+
+    def step(index, phase, height, ground):
+        output = controller.step(
+            mission(phase, target_pitch_deg=7.5),
+            snapshot(
+                index,
+                **{
+                    "airframe.on_ground": ground,
+                    "altitude.agl_ft": height,
+                    "airspeed.indicated_kt": 61.0,
+                },
+            ),
+            0.1,
+            lateral_intent=lateral_intent,
+        )
+        return output.metadata[MODEL]["pitch"]
+
+    rotation = step(0, "ROTATE", 0.35, True)
+    liftoff = step(1, "INITIAL_CLIMB", 0.59, False)
+    assert rotation["reference_deg"] == pytest.approx(9.5)
+    assert liftoff["reference_deg"] == pytest.approx(rotation["reference_deg"])
+    assert liftoff["rate_feedforward"] == pytest.approx(0.0)
+    assert step(2, "INITIAL_CLIMB", 25.0, False)["rotation_preview_deg"] == pytest.approx(2.0)
+    assert step(3, "INITIAL_CLIMB", 62.5, False)["rotation_preview_deg"] == pytest.approx(1.0)
+    assert step(4, "INITIAL_CLIMB", 55.0, False)["rotation_preview_deg"] == pytest.approx(1.0)
+    assert step(5, "INITIAL_CLIMB", 100.0, False)["rotation_preview_deg"] == pytest.approx(0.0)
+    controller.reset()
+    assert step(0, "INITIAL_CLIMB", 0.59, False)["rotation_preview_deg"] == pytest.approx(0.0)
