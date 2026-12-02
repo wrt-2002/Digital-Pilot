@@ -1,0 +1,351 @@
+{
+  "run_id": "AST-RO-20261202-03",
+  "git_commit_sha": "3e6d4145d8b27cec135f4fe82ca0ec4fa0f850ab",
+  "branch": "feature/ast-dm-4axis-spm",
+  "timestamp_utc": "2026-12-02T11:06:12.829479+00:00",
+  "validation_level": "xplane_readonly_shadow_only",
+  "validation_status": "shadow_completed_with_controller_rejection",
+  "overall_verdict": "FAIL",
+  "environment_fingerprint": {
+    "xplane_root_path_sha256": "41002b1bebc409d36c3cbf22758130938e0cca66f25ca4998f16968e5d8d693a",
+    "path_hash_method": "sha256_utf8_path_string",
+    "installed_xplane_version": "11.55r2",
+    "active_aircraft_icao": "C172",
+    "active_aircraft_log_path": "Aircraft/Laminar Research/Cessna 172SP/Cessna_172SP.acf",
+    "acf_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+    "aircraft_package_sha256": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+    "python_version": "3.11.9",
+    "xpc_host": "127.0.0.1",
+    "xpc_port": 49009,
+    "xpc_read_probe_ok": true,
+    "sample_hz": 9.993674104225729,
+    "max_dt_s": 0.11577360006049275
+  },
+  "preflight": {
+    "target_branch_available": true,
+    "remote": "https://github.com/wrt-2002/Digital-Pilot.git",
+    "pytest": {
+      "passed": 348,
+      "failed": 0,
+      "status": "PASS",
+      "duration_s": 14.27
+    },
+    "ast_live_runner_present": false,
+    "ast_live_capability_established": false,
+    "closed_loop_authorization_verified": false,
+    "simulator_writes": 0,
+    "control_lease_acquired": false
+  },
+  "shadow_probe": {
+    "scenario_id": "ground_takeoff_entry_shadow",
+    "timestamp_utc": "2026-12-02T11:06:12.829479+00:00",
+    "aircraft_package_hash": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+    "acf_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+    "candidate_config_hash": "29b4733c6be2af075b57209bacc564e9a01fda0f0c3cf49e9d742a23934a2a39",
+    "hess_config_hash": "5df824ee41878f3b282700a5cf49db22bc4d93869779e0d1fdcfdc7ad836183c",
+    "pid_manifest_sha256": "06bdd049b720f53b0c140069c4b3c0b5090a949adb76216727a04e8e866d948b",
+    "candidate_calibration_status": "candidate_offline_only",
+    "guidance": {
+      "phase": "TAKEOFF_ROLL",
+      "target_heading_deg": 254.52835083007812,
+      "target_airspeed_kt": 55,
+      "target_altitude_ft": null,
+      "target_pitch_deg": 0,
+      "target_roll_deg": 0,
+      "target_throttle": 1,
+      "route_waypoint_id": null,
+      "source_rule_id": "lab_readonly_takeoff_entry"
+    },
+    "requests": 101,
+    "frames": 101,
+    "capture_errors": [],
+    "sample_hz": 9.993674104225729,
+    "max_dt_s": 0.11577360006049275,
+    "sim_time_repeated": 0,
+    "sim_time_reversed": 0,
+    "max_sim_dt_s": 0.11553955078125,
+    "stale_signals": {},
+    "complete_lateral_frames": 101,
+    "first_signal_kt": -21,
+    "ias_counts": [
+      [
+        -21,
+        101
+      ]
+    ],
+    "on_ground_frames": 101,
+    "maximum_groundspeed_mps": 0.0007292129448615015,
+    "maximum_abs_sideslip_deg": 0.009115633554756641,
+    "wind_speed_kt_values": [
+      0
+    ],
+    "models": {
+      "dm_4axis_spm": {
+        "attempted_frames": 101,
+        "finite_four_axis_frames": 0,
+        "errors": {
+          "ValueError: Energy calculation requires nonnegative airspeeds": 101
+        },
+        "axes": {
+          "pitch": {
+            "min": null,
+            "max": null,
+            "at_bound_fraction": null,
+            "bounds": [
+              -0.3,
+              0.3
+            ]
+          },
+          "roll": {
+            "min": null,
+            "max": null,
+            "at_bound_fraction": null,
+            "bounds": [
+              -0.4,
+              0.4
+            ]
+          },
+          "yaw": {
+            "min": null,
+            "max": null,
+            "at_bound_fraction": null,
+            "bounds": [
+              -0.5,
+              0.5
+            ]
+          },
+          "throttle": {
+            "min": null,
+            "max": null,
+            "at_bound_fraction": null,
+            "bounds": [
+              0,
+              1
+            ]
+          }
+        }
+      },
+      "mission_pid_comparator": {
+        "attempted_frames": 101,
+        "finite_four_axis_frames": 101,
+        "errors": {},
+        "axes": {
+          "pitch": {
+            "min": -0.11480796835681414,
+            "max": -0.034999999999999996,
+            "at_bound_fraction": 0,
+            "bounds": [
+              -0.45,
+              0.45
+            ]
+          },
+          "roll": {
+            "min": 0.0017869912981987,
+            "max": 0.003544380816280292,
+            "at_bound_fraction": 0,
+            "bounds": [
+              -0.4,
+              0.4
+            ]
+          },
+          "yaw": {
+            "min": 0.399984005077549,
+            "max": 0.4000327503396828,
+            "at_bound_fraction": 0,
+            "bounds": [
+              -0.5,
+              0.5
+            ]
+          },
+          "throttle": {
+            "min": 1,
+            "max": 1,
+            "at_bound_fraction": 1,
+            "bounds": [
+              0,
+              1
+            ]
+          }
+        }
+      },
+      "pitch_hess_pid_comparator": {
+        "attempted_frames": 101,
+        "finite_four_axis_frames": 101,
+        "errors": {},
+        "axes": {
+          "pitch": {
+            "min": -0.026690541001546855,
+            "max": -0.0008554912678110509,
+            "at_bound_fraction": 0,
+            "bounds": [
+              -0.3,
+              0.3
+            ]
+          },
+          "roll": {
+            "min": 0.0017869912981987,
+            "max": 0.003544380816280292,
+            "at_bound_fraction": 0,
+            "bounds": [
+              -0.4,
+              0.4
+            ]
+          },
+          "yaw": {
+            "min": 0.399984005077549,
+            "max": 0.4000327503396828,
+            "at_bound_fraction": 0,
+            "bounds": [
+              -0.5,
+              0.5
+            ]
+          },
+          "throttle": {
+            "min": 1,
+            "max": 1,
+            "at_bound_fraction": 1,
+            "bounds": [
+              0,
+              1
+            ]
+          }
+        }
+      }
+    },
+    "offline_isolation": {
+      "observed": "ValueError: Energy calculation requires nonnegative airspeeds",
+      "modified_axes": {
+        "pitch": -0.0009397484537628786,
+        "roll": 0.00022365123691009243,
+        "yaw": 0.01971068097194468,
+        "throttle": 0.08000000000000002
+      }
+    },
+    "controller_config_source": "tests/test_phase1_four_axis_spm.py::config",
+    "pid_model_class": "ClosedLoopMissionController",
+    "hess_model_class": "HessControlModel with PID roll/yaw/throttle",
+    "official_phase3_ablation_models_executed": false,
+    "hess_comparator_fixed_dt_s": 0.1,
+    "candidate_polarity_verified": false,
+    "candidate_throttle_discrete_step_count": null,
+    "preliminary_pass": {
+      "frames": 101,
+      "candidate_rejected_frames": 101,
+      "hess_fixed_step_errors": {
+        "ValueError: HessPilotCore requires a fixed timestep": 50
+      },
+      "action": "Live retest delivered the pitch Hess baseline's expected fixed step."
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "1A",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    },
+    {
+      "scenario_id": "1B",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    },
+    {
+      "scenario_id": "2A",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    },
+    {
+      "scenario_id": "2B",
+      "status": "not_run",
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "aborted": null
+    }
+  ],
+  "raw_logs": [
+    {
+      "path": "test-results/runs/AST-RO-20261202-03/xpc-shadow.jsonl",
+      "sha256": "bb172b68d6984415588e0c863728208f348119647c2f27a242fc141eb1eb26c1"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-03/run-shadow-capture.py",
+      "sha256": "73c2af74267c25c5fab7d6fec0127eb4c08eef7f6816e8da0460d7d240223933"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-03/input-isolation.json",
+      "sha256": "83a16c1b61fae9e4945abf47efdd81be5a7974b7b69e8ca643983dee35c8a490"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-03/xpc-shadow-fixed-hess.jsonl",
+      "sha256": "3803262f6d9e04454d79218f16c55c356a731afe35264244eb14ec9f83dd41be"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-03/run-shadow-capture-fixed-hess.py",
+      "sha256": "e647df49fd5efa90301e0afefdc27445f29ea4b6b9fe14f83c1f37871995f008"
+    },
+    {
+      "path": "test-results/runs/AST-RO-20261202-03/input-isolation-fixed-hess.json",
+      "sha256": "888fffc2d2b1cdba1f658b35854043b25d3264b6d3fa92b38722331af1a1232e"
+    }
+  ],
+  "safe_release_verified": false,
+  "defect_counts": {
+    "P0": 0,
+    "P1": 1,
+    "P2": 0
+  },
+  "publish_scope": "report_directory_only"
+}
