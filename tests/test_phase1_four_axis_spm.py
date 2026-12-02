@@ -583,3 +583,13 @@ def test_ground_crosswind_angle_does_not_replace_airborne_sideslip_limit(config)
         controller.step(
             mission("TAKEOFF_ROLL"), snapshot(2, **{**ground, "rates.yaw_deg_s": 46.0}), 0.1
         )
+
+
+def test_verified_right_crosswind_reduces_calm_runway_pedal_bias(config):
+    yaw = HessYawControlModel(config.yaw_config)
+    state = snapshot(0, **{"airframe.on_ground": True, "airspeed.indicated_kt": 0.0})
+    _, calm = yaw.step(0, state, 0.1, throttle_command=1.0)
+    yaw.reset()
+    _, crosswind = yaw.step(0, state, 0.1, throttle_command=1.0, crosswind_from_right_kt=4.6)
+    assert calm["feedforward"] == pytest.approx(0.38)
+    assert crosswind["feedforward"] == pytest.approx(0.38 - 0.085 * 4.6)

@@ -45,6 +45,7 @@ class FourAxisScheduleOverride(SPMContract):
     decrab_active: bool | None = None
     urgency: float | None = Field(default=None, ge=0, le=1)
     resolved_pitch_reference_deg: float | None = None
+    crosswind_from_right_kt: float = Field(default=0.0, ge=-15, le=15)
 
 
 class FourAxisSPMConfig(SPMContract):
@@ -372,6 +373,7 @@ class FourAxisPilotController:
             throttle_command=energy.throttle,
             decrab_active=decrab,
             urgency=urgency,
+            crosswind_from_right_kt=schedule.crosswind_from_right_kt,
         )
         pitch_trace.update(preview, rate_feedforward=pitch_ff, dynamic_pressure_scale=q_scale)
         roll_trace.update(

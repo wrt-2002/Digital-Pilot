@@ -224,6 +224,7 @@ class HessYawControlModel:
         throttle_command: float = 0.0,
         decrab_active: bool = False,
         urgency: float = 0.0,
+        crosswind_from_right_kt: float = 0.0,
     ) -> tuple[float, dict[str, Any]]:
         cfg, mapping = self.config, self.config.mapping
         try:
@@ -234,6 +235,7 @@ class HessYawControlModel:
                 not -1 <= finite_number(roll_command, "roll_command") <= 1
                 or not 0 <= finite_number(throttle_command, "throttle_command") <= 1
                 or not 0 <= finite_number(urgency, "urgency") <= 1
+                or abs(finite_number(crosswind_from_right_kt, "crosswind")) > 15
                 or type(decrab_active) is not bool
             ):
                 raise ValueError("Invalid yaw command or schedule")
@@ -244,7 +246,14 @@ class HessYawControlModel:
                 bias = cfg.takeoff_low_speed_rudder_bias + fraction * (
                     cfg.takeoff_rotate_rudder_bias - cfg.takeoff_low_speed_rudder_bias
                 )
-                ff = throttle_command * bias
+                # The propeller bias was identified in calm air. Subtract the
+                # runway wind-vane moment while the nosewheel still steers.
+                crosswind_bias = (
+                    0.085 * crosswind_from_right_kt * (1.0 - fraction**2)
+                    if on_ground(snapshot)
+                    else 0.0
+                )
+                ff = throttle_command * (bias - crosswind_bias)
             else:
                 ff = cfg.ari_gain * roll_command
             ff *= cfg.preview_authority

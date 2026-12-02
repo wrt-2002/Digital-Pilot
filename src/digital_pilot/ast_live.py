@@ -21,7 +21,11 @@ from digital_pilot.control.c172_ias import (
     ast_control_ias,
 )
 from digital_pilot.control.energy_inceptor import PulsedEnergyInceptorConfig
-from digital_pilot.control.four_axis_spm import FourAxisPilotController, FourAxisSPMConfig
+from digital_pilot.control.four_axis_spm import (
+    FourAxisPilotController,
+    FourAxisScheduleOverride,
+    FourAxisSPMConfig,
+)
 from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
 from digital_pilot.control.hess_yaw import HessYawConfig, HessYawMapping
 from digital_pilot.control.lateral_guidance import clip
@@ -856,9 +860,22 @@ class AstExercise:
                 "cross_track_m": cross,
                 "heading_error_deg": heading_error,
             }
+            heading_target = mission.runway.magnetic_heading_deg
+            right_crosswind_kt = 0.0
+            if ground and crosswind:
+                relative_wind = wrapped_degrees(
+                    number(snapshot, "ast.wind_heading_deg_mag"),
+                    mission.runway.magnetic_heading_deg,
+                )
+                right_crosswind_kt = number(snapshot, "ast.wind_speed_kt") * math.sin(
+                    math.radians(relative_wind)
+                )
+                heading_target = (
+                    heading_target - 0.8 * number(snapshot, "rates.yaw_deg_s")
+                ) % 360.0
             guidance = MissionGuidance(
                 phase=phase,
-                target_heading_deg=mission.runway.magnetic_heading_deg,
+                target_heading_deg=heading_target,
                 target_airspeed_kt=(
                     targets.climb_speed_kt if saw_liftoff else targets.rotation_speed_kt
                 ),
@@ -871,12 +888,23 @@ class AstExercise:
                 source_rule_id="ast_1a_takeoff",
             )
             lateral = LateralIntent(mode="wings_level")
+            if ground and crosswind:
+                ground_lean = (
+                    0.8 * right_crosswind_kt * max(0.0, 1.0 - ias / targets.rotation_speed_kt)
+                )
+                lateral = LateralIntent(mode="bank_hold", bank_deg=clip(ground_lean, 5.0))
             if not ground:
                 lateral = LateralIntent(
                     mode="bank_hold",
                     bank_deg=initial_climb_bank_reference(mission, snapshot, cross),
                 )
-            output = controller.step(guidance, snapshot, dt, lateral_intent=lateral)
+            output = controller.step(
+                guidance,
+                snapshot,
+                dt,
+                lateral_intent=lateral,
+                schedule=FourAxisScheduleOverride(crosswind_from_right_kt=right_crosswind_kt),
+            )
             decision = envelope.review(
                 FlightControlIntent(
                     run_id=self.run_id,
