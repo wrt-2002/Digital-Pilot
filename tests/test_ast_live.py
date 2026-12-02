@@ -1,0 +1,304 @@
+"""Regression coverage for the C172 IAS boundary and the staged AST write protocol."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from digital_pilot.ast_live import (
+    BRAKE,
+    CONTROLS,
+    OBSERVATIONS,
+    PAUSE,
+    SERVOS,
+    SURFACES,
+    AstAuthorization,
+    AstExercise,
+    load_controller,
+    load_mission,
+)
+from digital_pilot.control.c172_ias import (
+    AIR_DATA_FAULTS,
+    C172_STEAM_ID,
+    C172_STEAM_TOKEN,
+    IAS,
+    IAS_OVERRIDE,
+    PILOT_CAS,
+    ast_control_ias,
+)
+from digital_pilot.flight_control import (
+    PLANEPATH_OVERRIDE_DATAREF,
+    FlightControlAuthorityManager,
+    FlightDatarefPermit,
+    FlightWritePermit,
+    control_values,
+)
+from digital_pilot.provenance import FlightSceneBaseline
+from digital_pilot.types import AircraftStateSnapshot, ControlOutput
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def sample(**overrides: float | bool) -> AircraftStateSnapshot:
+    return AircraftStateSnapshot(
+        aircraft_id=C172_STEAM_ID,
+        aircraft_identity_token=C172_STEAM_TOKEN,
+        source="fixture",
+        sequence=1,
+        signals={
+            IAS: -21.0,
+            PILOT_CAS: 0.0,
+            IAS_OVERRIDE: 1.0,
+            "airframe.on_ground": True,
+            "simulator.paused": False,
+            **dict.fromkeys(AIR_DATA_FAULTS, 0.0),
+            **overrides,
+        },
+    )
+
+
+def test_actual_laminar_negative_ias_only_normalizes_in_corroborated_ground_window() -> None:
+    initial = sample()
+    assert ast_control_ias(initial, ground_takeoff=True) == 0.0
+    assert initial.signals[IAS] == -21.0
+    assert ast_control_ias(sample(**{PILOT_CAS: 10.0, IAS: -8.0}), ground_takeoff=True) == 0.0
+    assert ast_control_ias(sample(**{IAS: 50.0}), ground_takeoff=False) == 50.0
+    for snapshot in (
+        sample(**{"airframe.on_ground": False}),
+        sample(**{PILOT_CAS: 10.0}),
+        sample(**{"airspeed.pitot_blockage": 6.0}),
+        initial.model_copy(update={"stale_signals": frozenset({PILOT_CAS})}),
+    ):
+        with pytest.raises(ValueError):
+            ast_control_ias(snapshot, ground_takeoff=True)
+    with pytest.raises(ValueError):
+        ast_control_ias(initial, ground_takeoff=False)
+
+
+def authorize() -> AstAuthorization:
+    scene = FlightSceneBaseline(
+        simulator_desktop_only=True,
+        aircraft_id=C172_STEAM_ID,
+        airport_icao="CYKF",
+        runway_id="26",
+        checkpoint_id="test",
+        scenario_id="AST_1A",
+        scenario_version="1.0.0",
+        weather_profile_id="calm",
+        payload_profile_id="test",
+        center_of_gravity_profile_id="test",
+        failure_profile_id="none",
+        multiplayer_disabled=True,
+        external_systems_disconnected=True,
+        no_control_conflict=True,
+        emergency_stop_ready=True,
+        operator_monitoring=True,
+        emergency_stop_method="fixture",
+    )
+    authorization = AstAuthorization(
+        run_id="AST-LIVE-20261202-T1",
+        operation="1A",
+        received_at=datetime.now(UTC),
+        basis="explicit_current_message",
+        scene=scene,
+        aircraft_id=C172_STEAM_ID,
+    )
+    return authorization.model_copy(update={"exact_text": authorization.expected_text})
+
+
+class Bench:
+    def __init__(self, authority: FlightControlAuthorityManager, *, mismatch: bool) -> None:
+        self.manager_id = authority.manager_id
+        self.controls = (0.0, 0.0, 0.0, 0.0)
+        self.brake = 1.0
+        self.paused = 0.0
+        self.planepath = (0.0,) * 20
+        self.mismatch = mismatch
+        self.sequence = 0
+        self.writes: list[tuple[float, ...]] = []
+        self.mission = load_mission(ROOT)
+
+    async def write_controls(self, permit: FlightWritePermit, output: ControlOutput) -> None:
+        self.controls = control_values(output)
+        permit.consume(self.controls, self.manager_id)
+        self.writes.append(self.controls)
+
+    async def write_dataref(
+        self,
+        permit: FlightDatarefPermit,
+        dataref: str,
+        values: tuple[float, ...],
+    ) -> None:
+        permit.consume(dataref, values, self.manager_id)
+        if dataref == PAUSE:
+            self.paused = values[0]
+        elif dataref == BRAKE:
+            self.brake = values[0]
+        elif dataref == PLANEPATH_OVERRIDE_DATAREF:
+            self.planepath = values
+
+    async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        pitch, roll, yaw, throttle = self.controls
+        if self.mismatch and self.brake == 0 and not self.paused:
+            pitch += 0.2
+        mapping = {
+            SURFACES["pitch"]: (pitch * -20.0,) * 32,
+            SURFACES["roll"]: (roll * 20.0, roll * -20.0) * 16,
+            SURFACES["yaw"]: (yaw * 20.0,) * 32,
+            SURFACES["rpm"]: (600.0 + throttle * 800.0,),
+            **dict(zip(CONTROLS.values(), ((pitch,), (roll,), (yaw,), (throttle,)), strict=True)),
+            PAUSE: (self.paused,),
+            BRAKE: (self.brake,),
+            SERVOS: (0.0,),
+            PLANEPATH_OVERRIDE_DATAREF: self.planepath,
+        }
+        return tuple(mapping[ref] for ref in refs)
+
+    async def snapshot(self) -> AircraftStateSnapshot:
+        self.sequence += 1
+        stage = 0 if self.brake >= 0.95 else len(self.writes)
+        raw_ias = -21.0 if stage < 2 else 60.0
+        ground = stage < 4
+        runway = self.mission.runway
+        latitude, longitude = runway.from_runway_frame(25 + stage, 0)
+        pitch, roll, yaw, throttle = self.controls
+        fixture = sample(
+            **{
+                IAS: raw_ias,
+                PILOT_CAS: 0.0 if raw_ias < 0 else 64.0,
+                "simulator.paused": bool(self.paused),
+                "simulator.time_s": self.sequence * 0.1,
+                "automation.autopilot_engaged": False,
+                **dict.fromkeys((key for key in OBSERVATIONS if key.startswith("ast.")), 0.0),
+                "simulator.planepath_override": self.planepath[0],
+                "engine.running": True,
+                "position.latitude_deg": latitude,
+                "position.longitude_deg": longitude,
+                "navigation.heading_true_deg": runway.true_heading_deg,
+                "navigation.heading_deg": runway.magnetic_heading_deg,
+                "airframe.on_ground": ground,
+                "controls.parking_brake_ratio": self.brake,
+                "ground.speed_mps": 0.0,
+                "wing.flap_ratio": 0.0,
+                "pilot_input.pitch": pitch,
+                "pilot_input.roll": roll,
+                "pilot_input.yaw": yaw,
+                "engine.throttle_ratio": throttle,
+                "altitude.agl_ft": 0.0 if ground else 155.0,
+                "attitude.pitch_deg": 0.0 if ground else 7.0,
+                "attitude.roll_deg": 0.0,
+                "vertical_speed.fpm": 0.0 if ground else 300.0,
+                "rates.roll_deg_s": 0.0,
+                "rates.yaw_deg_s": 0.0,
+                "aero.sideslip_deg": 0.0,
+                "airspeed.true_kt": 61.0 if not ground else 0.0,
+            }
+        )
+        return fixture.model_copy(
+            update={
+                "sequence": self.sequence,
+                "request_sequence": self.sequence,
+                "simulator_time_s": self.sequence * 0.1,
+            }
+        )
+
+
+class IndependentReader:
+    def __init__(self, bench: Bench) -> None:
+        self.bench = bench
+
+    async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        return await self.bench.read_datarefs(refs)
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_1a_four_axis_audit_and_safe_release(mismatch: bool) -> None:
+    async def exercise() -> None:
+        consent = authorize()
+        authority = FlightControlAuthorityManager()
+        with pytest.raises(PermissionError):
+            FlightControlAuthorityManager().request_lease(
+                consent.model_copy(update={"run_id": "another-run"}),
+                "G12",
+                ttl_s=20,
+                max_writes=30,
+            )
+        authority.request_lease(consent, "G12", ttl_s=20, max_writes=80)
+        bench = Bench(authority, mismatch=mismatch)
+        evidence: list[dict[str, object]] = []
+        runner = AstExercise(
+            bench.mission,
+            load_controller(ROOT),
+            authority,
+            bench,
+            IndependentReader(bench),
+            bench.snapshot,
+            evidence.append,
+            consent.run_id,
+        )
+        if mismatch:
+            with pytest.raises(RuntimeError, match="Four-axis readback mismatch"):
+                await runner.takeoff(consent)
+        else:
+            result = await runner.takeoff(consent)
+            assert result["liftoff_verified"]
+            assert runner.control_writes == runner.verified_writes > 10
+            assert {"TAKEOFF_ROLL", "ROTATE", "INITIAL_CLIMB"} <= {
+                record["phase"] for record in evidence if record["event"] == "independent_readback"
+            }
+        released = await runner.release()
+        assert released["verified"]
+        assert released["authority"] == "RELEASED"
+        assert bench.writes[-1] == (0.0, 0.0, 0.0, 0.0)
+        assert len(released["observations"]) == 2
+        assert bench.planepath == (0.0,) * 20
+
+    asyncio.run(exercise())
+
+
+def test_ground_calibration_measures_surface_and_engine_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fast_sleep(delay: float) -> None:
+        pass
+
+    async def exercise() -> None:
+        consent = authorize()
+        calibration_scene = consent.scene.model_copy(update={"scenario_id": "AST_calibration"})
+        consent = consent.model_copy(
+            update={
+                "operation": "calibration",
+                "run_id": "AST-CAL-20261202-T1",
+                "scene": calibration_scene,
+            }
+        )
+        consent = consent.model_copy(update={"exact_text": consent.expected_text})
+        authority = FlightControlAuthorityManager()
+        authority.request_lease(consent, "G12", ttl_s=20, max_writes=400)
+        bench = Bench(authority, mismatch=False)
+        evidence: list[dict[str, object]] = []
+        runner = AstExercise(
+            bench.mission,
+            load_controller(ROOT),
+            authority,
+            bench,
+            IndependentReader(bench),
+            bench.snapshot,
+            evidence.append,
+            consent.run_id,
+        )
+        response = await runner.calibrate()
+        release = await runner.release()
+        assert response["throttle_rpm_increase"] == pytest.approx(144.0)
+        assert response["surface_response"]["pitch"][0] == pytest.approx(-4.8)
+        assert response["surface_response"]["roll"][:2] == pytest.approx((4.8, -4.8))
+        assert response["surface_response"]["yaw"][0] == pytest.approx(4.8)
+        assert runner.control_writes == runner.verified_writes
+        assert release["verified"]
+        assert bench.brake == 1.0
+
+    monkeypatch.setattr("digital_pilot.ast_live.asyncio.sleep", fast_sleep)
+    asyncio.run(exercise())

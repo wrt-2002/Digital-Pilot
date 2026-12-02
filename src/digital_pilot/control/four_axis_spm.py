@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from digital_pilot import behavior
+from digital_pilot.control.c172_ias import IAS, ast_control_ias
 from digital_pilot.control.energy_inceptor import (
     PulsedEnergyInceptorConfig,
     PulsedThrottleTrimController,
@@ -220,9 +221,15 @@ class FourAxisPilotController:
             roll_cfg.execution.maximum_sample_gap_s,
         )
         check_sample(self._previous, snapshot, dt_s, gap)
-        ground = on_ground(snapshot)
-        agl = number(snapshot, "altitude.agl_ft")
-        ias = number(snapshot, "airspeed.indicated_kt")
+        observation = snapshot
+        ground = on_ground(observation)
+        agl = number(observation, "altitude.agl_ft")
+        raw_ias = number(observation, IAS)
+        ias = ast_control_ias(
+            observation, ground_takeoff=guidance.phase is MissionPhaseState.TAKEOFF_ROLL,
+        )
+        if ias != raw_ias:
+            snapshot = observation.model_copy(update={"signals": {**observation.signals, IAS: ias}})
         actual_bank = number(snapshot, "attitude.roll_deg")
         if (
             abs(number(snapshot, "rates.roll_deg_s")) > roll_cfg.execution.maximum_roll_rate_deg_s
@@ -265,7 +272,7 @@ class FourAxisPilotController:
             "yaw": raw_yaw,
             "airspeed": guidance.target_airspeed_kt - ias,
         }
-        behavior.frame(snapshot)
+        behavior.frame(observation)
         samples = self._gate.step(
             raw,
             {
@@ -357,6 +364,11 @@ class FourAxisPilotController:
                 ("pitch", "roll", "yaw", "throttle"), self.control_model_id
             ),
             "sequence": snapshot.sequence,
+            "airspeed": {
+                "raw_ias_kt": raw_ias,
+                "control_ias_kt": ias,
+                "source": "c172sp_ground_gauge_floor" if ias != raw_ias else "pilot_ias",
+            },
             "urgency": urgency,
             "perception": {k: s.model_dump() for k, s in samples.items()},
             "pitch": pitch_trace,
