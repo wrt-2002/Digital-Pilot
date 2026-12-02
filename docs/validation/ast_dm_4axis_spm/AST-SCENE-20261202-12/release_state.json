@@ -1,0 +1,76 @@
+{
+  "run_id": "AST-SCENE-20261202-12",
+  "verified": true,
+  "authority": "RELEASED",
+  "errors": [],
+  "observations": [
+    {
+      "utc": "2026-12-02T13:42:12.763323+00:00",
+      "paused": true,
+      "override_planepath": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "autopilot": false,
+      "controls": {
+        "pitch": 0.0,
+        "roll": 0.0,
+        "yaw": 0.0,
+        "throttle": 0.0
+      },
+      "parking_brake_ratio": 1.0
+    },
+    {
+      "utc": "2026-12-02T13:42:12.870320+00:00",
+      "paused": true,
+      "override_planepath": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "autopilot": false,
+      "controls": {
+        "pitch": 0.0,
+        "roll": 0.0,
+        "yaw": 0.0,
+        "throttle": 0.0
+      },
+      "parking_brake_ratio": 1.0
+    }
+  ]
+}

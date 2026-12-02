@@ -1,0 +1,106 @@
+{
+  "run_id": "AST-LIVE-20261202-04",
+  "git_commit_sha": "7a70454aeb900a846777159dc0a501bfc824456e",
+  "branch": "feature/ast-dm-4axis-spm",
+  "timestamp_utc": "2026-12-02T13:15:38.084768+00:00",
+  "validation_level": "xplane_ast_four_axis_controlled",
+  "overall_verdict": "PASS",
+  "environment_fingerprint": {
+    "controller_sha256": "e888fd3bd71841662fee91f09683a2897664bb3462a08e1c036334c20a2e916d",
+    "aircraft_package_sha256": "d4057531062e09d85406343f470453b7a9ce903131a61d0b358f9957026a610f",
+    "aircraft_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+    "ias_lua_sha256": "a7e9027619066edd00ccfc1a132573c1f9352728b6dda660956fe541b0b11927",
+    "xplane_sha256": "e6022747235c7a70417cc6cb7b403d4e5187de7d04ea013f201d3c8c731c730f",
+    "xpc_plugin_sha256": "9eee5014ba1701344ec4804df48bf74873c03ddd267b8e0d8a9ad2d004fdf6dd",
+    "mission_sha256": "06bdd049b720f53b0c140069c4b3c0b5090a949adb76216727a04e8e866d948b",
+    "git_commit_sha": "7a70454aeb900a846777159dc0a501bfc824456e",
+    "harness_sha256": "c1a8ba2cc2de40b995d9c0b081111b2c69a7647c284fd9a7707d6004cab59707",
+    "xpc_port": 49009,
+    "xplane_version": "11.55r2",
+    "sample_hz": 9.977325354103389,
+    "max_dt_s": 0.146484375
+  },
+  "campaign_authorization_basis": "standing_instruction",
+  "calibration_run_id": "AST-CAL-20261202-05",
+  "safe_release_verified": true,
+  "scenarios": [
+    {
+      "scenario_id": "1A",
+      "status": "completed",
+      "aborted": false,
+      "writes": 325,
+      "independent_readbacks": 325,
+      "max_axis_readback_error": {
+        "pitch": 1.3121897401990879e-08,
+        "roll": 3.542598450700929e-09,
+        "yaw": 1.443178371252074e-08,
+        "throttle": 1.668930060816365e-08
+      },
+      "phase_frames": {
+        "TAKEOFF_ROLL": 160,
+        "ROTATE": 13,
+        "INITIAL_CLIMB": 152
+      },
+      "rate_hz": 9.977325354103389,
+      "maximum_dt_s": 0.146484375,
+      "tracking_rmse": {
+        "cross_track_m": 2.6867810003784256,
+        "altitude_ft": null,
+        "airspeed_kt": 28.650531650820138
+      },
+      "max_lateral_error_m": 5.8133078384340635,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": 55.0,
+      "peak_agl_ft": 150.20598263818127,
+      "max_abs_sideslip_deg": 2.9992661476135254,
+      "axis_saturation_fraction": {
+        "pitch": 0.0,
+        "roll": 0.0,
+        "yaw": 0.04,
+        "throttle": 0.963076923076923
+      },
+      "throttle_discrete_step_count": 0,
+      "go_around": null,
+      "initial_climb_or_approach_endpoint": {
+        "ias_kt": 78.90351104736328,
+        "agl_ft": 150.20598263818127,
+        "climb_fpm": 871.18701171875,
+        "along_m": 940.1747617433542,
+        "cross_track_m": 3.6379855871824134,
+        "heading_error_deg": 1.634033203125,
+        "liftoff_verified": true,
+        "max_abs_cross_track_m": 5.8133078384340635,
+        "max_abs_sideslip_deg": 2.9992661476135254,
+        "rotation_to_initial_climb": true
+      },
+      "actual_wind_min_max_kt": [
+        0.0,
+        0.0
+      ],
+      "abort_trigger": null
+    }
+  ],
+  "defect_counts": {
+    "P0": 0,
+    "P1": 0,
+    "P2": 0
+  },
+  "raw_artifacts": [
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-04/flight.jsonl",
+      "sha256": "241f5f636f82b41b4af2662adee71cbcc00af4f549de48826689516910d14dcb"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-04/release_state.json",
+      "sha256": "5176af37da881a5b29b7a4142cd266916d821127a5bd0cfdc025bab779c0871d"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-04/report.json",
+      "sha256": "fed6ba7fac8f70f41d875ca1868140861edeee6d2510e05c96d1db2bc9d506d0"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-04/session.json",
+      "sha256": "ae67b8959e7a59ee03c46decda5f2a14720bc608e6c90a599960331cef0d53d9"
+    }
+  ]
+}
