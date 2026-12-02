@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -13,6 +14,7 @@ from digital_pilot.ast_live import (
     CONTROLS,
     OBSERVATIONS,
     PAUSE,
+    PAUSE_TOGGLE,
     SERVOS,
     SURFACES,
     AstAuthorization,
@@ -31,6 +33,7 @@ from digital_pilot.control.c172_ias import (
 )
 from digital_pilot.flight_control import (
     PLANEPATH_OVERRIDE_DATAREF,
+    FlightCommandPermit,
     FlightControlAuthorityManager,
     FlightDatarefPermit,
     FlightWritePermit,
@@ -115,6 +118,7 @@ class Bench:
         self.controls = (0.0, 0.0, 0.0, 0.0)
         self.brake = 1.0
         self.paused = 0.0
+        self.pause_commands = 0
         self.planepath = (0.0,) * 20
         self.mismatch = mismatch
         self.sequence = 0
@@ -133,12 +137,23 @@ class Bench:
         values: tuple[float, ...],
     ) -> None:
         permit.consume(dataref, values, self.manager_id)
-        if dataref == PAUSE:
-            self.paused = values[0]
-        elif dataref == BRAKE:
+        if dataref == BRAKE:
             self.brake = values[0]
         elif dataref == PLANEPATH_OVERRIDE_DATAREF:
             self.planepath = values
+        else:
+            raise AssertionError("Attempt to write a read-only DataRef")
+
+    async def write_command(
+        self,
+        permit: FlightCommandPermit,
+        command: str,
+        operation: Literal["once", "begin", "end"],
+    ) -> None:
+        permit.consume(command, operation, self.manager_id)
+        assert command == PAUSE_TOGGLE and operation == "once"
+        self.pause_commands += 1
+        self.paused = 1.0 - self.paused
 
     async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
         pitch, roll, yaw, throttle = self.controls
@@ -228,6 +243,8 @@ def test_1a_four_axis_audit_and_safe_release(mismatch: bool) -> None:
             )
         authority.request_lease(consent, "G12", ttl_s=20, max_writes=80)
         bench = Bench(authority, mismatch=mismatch)
+        if not mismatch:
+            bench.paused = 1.0
         evidence: list[dict[str, object]] = []
         runner = AstExercise(
             bench.mission,
@@ -254,6 +271,9 @@ def test_1a_four_axis_audit_and_safe_release(mismatch: bool) -> None:
         assert released["authority"] == "RELEASED"
         assert bench.writes[-1] == (0.0, 0.0, 0.0, 0.0)
         assert len(released["observations"]) == 2
+        assert bench.pause_commands == (1 if mismatch else 2)
+        await runner.set_paused(True)
+        assert bench.pause_commands == (1 if mismatch else 2)
         assert bench.planepath == (0.0,) * 20
 
     asyncio.run(exercise())
@@ -279,6 +299,7 @@ def test_ground_calibration_measures_surface_and_engine_response(
         authority = FlightControlAuthorityManager()
         authority.request_lease(consent, "G12", ttl_s=20, max_writes=400)
         bench = Bench(authority, mismatch=False)
+        bench.paused = 1.0
         evidence: list[dict[str, object]] = []
         runner = AstExercise(
             bench.mission,
@@ -299,6 +320,7 @@ def test_ground_calibration_measures_surface_and_engine_response(
         assert runner.control_writes == runner.verified_writes
         assert release["verified"]
         assert bench.brake == 1.0
+        assert bench.pause_commands == 2
 
     monkeypatch.setattr("digital_pilot.ast_live.asyncio.sleep", fast_sleep)
     asyncio.run(exercise())

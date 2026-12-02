@@ -147,7 +147,7 @@ async def run(args: argparse.Namespace) -> int:
     adapter = AircraftAdapter(package, reader, observation_datarefs=OBSERVATIONS)
     mission, config = load_mission(ROOT), load_controller(ROOT)
     initial = await adapter.read_snapshot()
-    verify_start(mission, initial, allow_paused=args.execute_1a)
+    verify_start(mission, initial, allow_paused=True)
     start_state = await release_snapshot(reader)
     if start_state["override_planepath"] != [0] * 20:
         raise PermissionError("Initial position override readback is not neutral")

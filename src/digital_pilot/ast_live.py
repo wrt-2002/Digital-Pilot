@@ -49,6 +49,7 @@ CONTROLS = {
     "throttle": "sim/cockpit2/engine/actuators/throttle_ratio",
 }
 PAUSE = "sim/time/paused"
+PAUSE_TOGGLE = "sim/operation/pause_toggle"
 BRAKE = "sim/cockpit2/controls/parking_brake_ratio"
 SERVOS = "sim/cockpit2/autopilot/servos_on"
 JOYSTICK_OVERRIDE = "sim/operation/override/override_joystick"
@@ -393,14 +394,42 @@ class AstExercise:
             raise RuntimeError("Throttle readback changed outside the active controller")
 
     async def set_dataref(self, ref: str, values: tuple[float, ...]) -> None:
-        if ref not in {PAUSE, BRAKE, PLANEPATH_OVERRIDE_DATAREF}:
-            raise PermissionError("AST may only write pause, parking brake and neutral planepath")
+        if ref not in {BRAKE, PLANEPATH_OVERRIDE_DATAREF}:
+            raise PermissionError("AST may only write parking brake and neutral planepath DataRefs")
         if ref == PLANEPATH_OVERRIDE_DATAREF and values != planepath_override_values(False):
             raise PermissionError("AST may only clear the complete planepath override")
         await self.gateway.write_dataref(
             self.authority.issue_dataref_permit(ref, values), ref, values
         )
         self.audit({"event": "dataref_write", "ref": ref, "values": values})
+
+    async def set_paused(self, paused: bool) -> None:
+        """The pause DataRef is read-only on XP11. Toggle once from a verified state."""
+        current = (await read_finite(self.reader, (PAUSE,)))[0]
+        if len(current) != 1 or current[0] not in (0.0, 1.0):
+            raise RuntimeError("Invalid initial pause readback")
+        if bool(current[0]) is paused:
+            self.audit({"event": "pause_verified", "paused": paused, "command_sent": False})
+            return
+        permit = self.authority.issue_command_permit(PAUSE_TOGGLE, "once")
+        await self.gateway.write_command(permit, PAUSE_TOGGLE, "once")
+        self.audit({"event": "command_write", "command": PAUSE_TOGGLE, "target_paused": paused})
+        deadline = time.monotonic() + MAXIMUM_GAP_S
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+            row = (await read_finite(self.reader, (PAUSE,)))[0]
+            if row == (float(paused),):
+                self.audit({"event": "pause_verified", "paused": paused, "command_sent": True})
+                return
+        raise RuntimeError("Pause command did not read back")
+
+    async def ensure_running(self) -> None:
+        snapshot = await self.snapshot()
+        verify_start(self.mission, snapshot, allow_paused=True)
+        if snapshot.signals["simulator.paused"] is True:
+            await self.set_paused(False)
+            snapshot = await self.snapshot()
+        verify_start(self.mission, snapshot)
 
     async def set_brake(self, enabled: bool) -> None:
         target = float(enabled)
@@ -419,7 +448,7 @@ class AstExercise:
                 errors.append(str(error))
         if self.authority.state.value == "ABORTING":
             actions = [
-                ("pause", lambda: self.set_dataref(PAUSE, (1.0,))),
+                ("pause", lambda: self.set_paused(True)),
                 ("neutralize", self._neutral),
                 (
                     "clear_planepath",
@@ -486,6 +515,7 @@ class AstExercise:
         self.audit({"event": "safety_neutral_sent", "controls": control_values(neutral)})
 
     async def calibrate(self) -> dict[str, Any]:
+        await self.ensure_running()
         settled: dict[tuple[str, float], tuple[float, ...]] = {}
         amplitudes = (("pitch", 0.12), ("roll", 0.12), ("yaw", 0.12), ("throttle", 0.18))
         previous_time = None
@@ -588,13 +618,7 @@ class AstExercise:
         recent_climb = []
         previous_time = None
         phase_started = None
-        snapshot = await self.snapshot()
-        verify_start(mission, snapshot, allow_paused=True)
-        if snapshot.signals["simulator.paused"] is True:
-            await self.set_dataref(PAUSE, (0.0,))
-            await asyncio.sleep(0.15)
-            snapshot = await self.snapshot()
-        verify_start(mission, snapshot)
+        await self.ensure_running()
         await self.set_brake(False)
         start = time.monotonic()
         for index in range(650):
