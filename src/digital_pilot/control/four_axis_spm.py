@@ -1,0 +1,375 @@
+"""Offline four-axis structural pilot, driven solely by semantic observations and targets."""
+
+from __future__ import annotations
+
+import math
+from typing import Annotated, Any, Literal
+
+from pydantic import Field, field_validator, model_validator
+
+from digital_pilot import behavior
+from digital_pilot.control.energy_inceptor import (
+    PulsedEnergyInceptorConfig,
+    PulsedThrottleTrimController,
+    ThrottleRegime,
+)
+from digital_pilot.control.hess_config import HessParameters, HessPitchMapping
+from digital_pilot.control.hess_yaw import (
+    BoundedInceptor,
+    HessYawConfig,
+    HessYawControlModel,
+    PerceivedHessAxis,
+    check_sample,
+    hess_contract_input,
+    mapped_force,
+)
+from digital_pilot.control.lateral_guidance import BankReference, LateralGuidance
+from digital_pilot.control.lateral_state import number, on_ground
+from digital_pilot.control.perceptual_gate import (
+    AsynchronousPerceptualGate,
+    ChannelName,
+    PerceptualGateConfig,
+    SPMContract,
+)
+from digital_pilot.control.roll_config import HessRollManifest, LateralIntent
+from digital_pilot.full_mission import MissionGuidance, MissionPhaseState
+from digital_pilot.types import AircraftStateSnapshot, ControlOutput
+
+
+class FourAxisScheduleOverride(SPMContract):
+    """Optional external directives. Unspecified fields use the nominal mission values."""
+
+    scan_intervals_s: dict[ChannelName, Annotated[float, Field(gt=0)]] | None = None
+    throttle_regime: ThrottleRegime | None = None
+    decrab_active: bool | None = None
+    urgency: float | None = Field(default=None, ge=0, le=1)
+    resolved_pitch_reference_deg: float | None = None
+
+
+class FourAxisSPMConfig(SPMContract):
+    controller_version: str = "1.0.0-ast"
+    calibration_status: Literal["candidate_offline_only", "approved_for_simulator_live"] = (
+        "candidate_offline_only"
+    )
+    core_period_s: float = Field(default=0.02, gt=0, le=0.1)
+    maximum_sample_gap_s: float = Field(default=0.30, gt=0, le=2)
+    pitch_parameters: HessParameters
+    pitch_mapping: HessPitchMapping
+    pitch_rate_limit_per_s: float = Field(default=0.40, gt=0, le=5)
+    pitch_acceleration_limit_per_s2: float = Field(default=1.20, gt=0, le=20)
+    turn_lift_gain_deg_per_g: float = Field(default=5.345, ge=0, le=30)
+    flare_reference_agl_ft: float = Field(default=20, gt=2, le=80)
+    flare_preview_pitch_deg: float = Field(default=4.5, ge=0, le=15)
+    flare_height_tau_s: float = Field(default=2.0, gt=0)
+    rotation_preview_pitch_deg: float = Field(default=2.0, ge=0, le=15)
+    pitch_preview_gain: float = Field(default=0.35, ge=0, le=5)
+    dynamic_pressure_reference_kt: float | None = Field(default=None, gt=0)
+    roll_manifest: HessRollManifest
+    roll_preview_gain_s: float = Field(default=0.25, ge=0, le=5)
+    yaw_config: HessYawConfig
+    energy_config: PulsedEnergyInceptorConfig
+    perceptual_gate: PerceptualGateConfig
+
+    @field_validator("pitch_parameters", mode="before")
+    @classmethod
+    def strict_parameters(cls, value: object) -> HessParameters:
+        return HessParameters.model_validate(hess_contract_input(value), strict=True)
+
+    @field_validator("pitch_mapping", mode="before")
+    @classmethod
+    def strict_pitch_mapping(cls, value: object) -> HessPitchMapping:
+        return HessPitchMapping.model_validate(hess_contract_input(value), strict=True)
+
+    @field_validator("roll_manifest", mode="before")
+    @classmethod
+    def strict_roll_manifest(cls, value: object) -> HessRollManifest:
+        return HessRollManifest.model_validate(hess_contract_input(value), strict=True)
+
+    @model_validator(mode="after")
+    def common_core_clock(self) -> FourAxisSPMConfig:
+        if not (
+            self.core_period_s
+            == self.yaw_config.core_period_s
+            == self.roll_manifest.execution.core_period_s
+        ):
+            raise ValueError("Pitch, roll and yaw must share a fixed core period")
+        return self
+
+
+_NOMINAL_POWER: dict[MissionPhaseState, ThrottleRegime] = {
+    MissionPhaseState.TAKEOFF_ROLL: "TAKEOFF_FULL_POWER",
+    MissionPhaseState.ROTATE: "TAKEOFF_FULL_POWER",
+    MissionPhaseState.INITIAL_CLIMB: "TAKEOFF_FULL_POWER",
+    MissionPhaseState.GO_AROUND: "GO_AROUND_FULL_POWER",
+    MissionPhaseState.APPROACH: "APPROACH",
+    MissionPhaseState.DESCENT: "DESCENT",
+    MissionPhaseState.FLARE: "FLARE_IDLE",
+    MissionPhaseState.TOUCHDOWN: "GROUND_IDLE",
+    MissionPhaseState.ROLLOUT: "GROUND_IDLE",
+}
+
+
+class FourAxisPilotController:
+    control_model_id = "dm_4axis_spm"
+
+    def __init__(self, config: FourAxisSPMConfig) -> None:
+        if not config.pitch_mapping.calibrated or not config.roll_manifest.mapping.calibrated:
+            raise ValueError("Direct control requires explicit pitch and roll gain/sign mappings")
+        self.config = config
+        self._hash = config.configuration_hash
+        self.reset()
+
+    def reset(self) -> None:
+        cfg = self.config
+        execution = cfg.roll_manifest.execution
+        self._pitch = PerceivedHessAxis(cfg.pitch_parameters, cfg.core_period_s)
+        self._roll = PerceivedHessAxis(cfg.roll_manifest.parameters, cfg.core_period_s)
+        pitch_rate = min(
+            cfg.pitch_rate_limit_per_s,
+            cfg.pitch_mapping.pitch_rate_limit_per_s or cfg.pitch_rate_limit_per_s,
+        )
+        self._stick_pitch = BoundedInceptor(
+            cfg.pitch_mapping.pitch_limit, pitch_rate, cfg.pitch_acceleration_limit_per_s2
+        )
+        self._stick_roll = BoundedInceptor(
+            execution.output_limit,
+            execution.output_rate_per_s,
+            execution.output_acceleration_per_s2,
+        )
+        self._yaw = HessYawControlModel(cfg.yaw_config)
+        self._energy = PulsedThrottleTrimController(cfg.energy_config)
+        self._gate = AsynchronousPerceptualGate(cfg.perceptual_gate)
+        self._lateral = LateralGuidance(cfg.roll_manifest.guidance)
+        self._previous: AircraftStateSnapshot | None = None
+        self._pitch_reference: float | None = None
+
+    def _nominal_lateral(self, guidance: MissionGuidance, ground: bool) -> LateralIntent:
+        mode = self.config.roll_manifest.guidance.mode
+        if ground or mode == "wings_level":
+            return LateralIntent(mode="wings_level")
+        if guidance.target_roll_deg or mode == "bank_hold":
+            return LateralIntent(mode="bank_hold", bank_deg=guidance.target_roll_deg)
+        if mode == "path_follow":
+            raise ValueError("Path following requires a lateral_intent with a route leg")
+        return LateralIntent(mode="heading_hold", heading_magnetic_deg=guidance.target_heading_deg)
+
+    def _pitch_preview(
+        self,
+        phase: MissionPhaseState,
+        base: float,
+        bank: BankReference,
+        ground: bool,
+        agl: float,
+        ias: float,
+    ) -> dict[str, float]:
+        cfg = self.config
+        turn = (
+            0.0
+            if ground
+            else cfg.turn_lift_gain_deg_per_g * (1 / math.cos(math.radians(bank.reference_deg)) - 1)
+        )
+        flare = rotation = 0.0
+        if not ground and phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE):
+            height_fraction = min(1.0, max(0.0, agl / cfg.flare_reference_agl_ft))
+            # Nominal flare pitch is K(1-h/h0). Predict h over a lookahead which
+            # grows from zero at flare entry, using the exponential flare height law.
+            lookahead_s = cfg.pitch_preview_gain * (1 - height_fraction)
+            predicted_height = height_fraction * math.exp(-lookahead_s / cfg.flare_height_tau_s)
+            flare = cfg.flare_preview_pitch_deg * (1 - predicted_height)
+        if phase in (MissionPhaseState.TAKEOFF_ROLL, MissionPhaseState.ROTATE):
+            vr = cfg.yaw_config.rotation_speed_kt
+            rotation = cfg.rotation_preview_pitch_deg * min(1.0, max(0.0, (ias / vr - 0.8) / 0.2))
+        return {
+            "base_reference_deg": base,
+            "turn_lift_deg": turn,
+            "rotation_preview_deg": rotation,
+            "flare_preview_deg": flare,
+            "reference_deg": base + turn + rotation + flare,
+        }
+
+    def step(
+        self,
+        guidance: MissionGuidance,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float,
+        *,
+        lateral_intent: LateralIntent | None = None,
+        schedule: FourAxisScheduleOverride | None = None,
+    ) -> ControlOutput:
+        try:
+            return self._step(
+                guidance, snapshot, dt_s, lateral_intent, schedule or FourAxisScheduleOverride()
+            )
+        except ValueError:
+            # A rejected observation must never leave partial axis, gaze or trim history.
+            self.reset()
+            raise
+
+    def _step(
+        self,
+        guidance: MissionGuidance,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float,
+        intent: LateralIntent | None,
+        schedule: FourAxisScheduleOverride,
+    ) -> ControlOutput:
+        cfg, roll_cfg = self.config, self.config.roll_manifest
+        gap = min(
+            cfg.maximum_sample_gap_s,
+            cfg.yaw_config.maximum_sample_gap_s,
+            roll_cfg.execution.maximum_sample_gap_s,
+        )
+        check_sample(self._previous, snapshot, dt_s, gap)
+        ground = on_ground(snapshot)
+        agl = number(snapshot, "altitude.agl_ft")
+        ias = number(snapshot, "airspeed.indicated_kt")
+        actual_bank = number(snapshot, "attitude.roll_deg")
+        if (
+            abs(number(snapshot, "rates.roll_deg_s")) > roll_cfg.execution.maximum_roll_rate_deg_s
+            or abs(number(snapshot, "aero.sideslip_deg")) > roll_cfg.execution.maximum_sideslip_deg
+        ):
+            raise ValueError("Roll rate or sideslip envelope exceeded")
+        decrab = schedule.decrab_active or False
+        urgency = schedule.urgency or 0.0
+        raw_yaw = self._yaw.raw_tracking_error(
+            snapshot, target_heading_deg=guidance.target_heading_deg, decrab_active=decrab
+        )
+        previous_bank = self._lateral.reference
+        bank = self._lateral.step(
+            intent or self._nominal_lateral(guidance, ground),
+            snapshot,
+            dt_s,
+            approach=guidance.phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE),
+        )
+        bank_rate = (
+            bank.reference_deg - (actual_bank if previous_bank is None else previous_bank)
+        ) / dt_s
+        base = schedule.resolved_pitch_reference_deg
+        preview = self._pitch_preview(
+            guidance.phase,
+            guidance.target_pitch_deg if base is None else base,
+            bank,
+            ground,
+            agl,
+            ias,
+        )
+        reference = preview["reference_deg"]
+        pitch_rate = (
+            0.0 if self._pitch_reference is None else (reference - self._pitch_reference) / dt_s
+        )
+        raw: dict[ChannelName, float] = {
+            "pitch": reference
+            - number(snapshot, "attitude.pitch_deg")
+            - self._energy.trim_relief_deg,
+            "roll": bank.reference_deg - actual_bank,
+            "yaw": raw_yaw,
+            "airspeed": guidance.target_airspeed_kt - ias,
+        }
+        behavior.frame(snapshot)
+        samples = self._gate.step(
+            raw,
+            {
+                "pitch": self._pitch.core.last_internal_model_output,
+                "roll": self._roll.core.last_internal_model_output,
+                "yaw": self._yaw.internal_model_output,
+                "airspeed": self._energy.predicted_airspeed_change_kt,
+            },
+            dt_s,
+            scan_interval_overrides_s=schedule.scan_intervals_s,
+        )
+        pitch_force, pitch_trace = self._pitch.step(samples["pitch"].perceived_error, dt_s)
+        pitch_map = cfg.pitch_mapping
+        assert pitch_map.pitch_sign is not None and pitch_map.pitch_gain_ratio_per_n is not None
+        q_scale = 1.0
+        if cfg.dynamic_pressure_reference_kt is not None:
+            q_scale = min(2.0, max(0.5, (cfg.dynamic_pressure_reference_kt / max(ias, 1)) ** 2))
+        # Preview is an equivalent force from reference rate. Bias is independent of q.
+        pitch_gain = pitch_map.pitch_gain_ratio_per_n * q_scale
+        pitch_ff = (
+            pitch_map.pitch_sign
+            * pitch_gain
+            * cfg.pitch_parameters.ke
+            * cfg.pitch_preview_gain
+            * pitch_rate
+        )
+        pitch = self._stick_pitch.step(
+            pitch_ff
+            + mapped_force(
+                pitch_force,
+                pitch_gain,
+                pitch_map.pitch_sign,
+                pitch_map.pitch_bias,
+                pitch_map.pitch_deadzone_n,
+            ),
+            dt_s,
+        )
+        roll_force, roll_trace = self._roll.step(samples["roll"].perceived_error, dt_s)
+        roll_map = roll_cfg.mapping
+        assert roll_map.gain_ratio_per_n is not None and roll_map.sign is not None
+        roll_ff = (
+            roll_map.sign
+            * roll_map.gain_ratio_per_n
+            * roll_cfg.parameters.ke
+            * cfg.roll_preview_gain_s
+            * bank_rate
+        )
+        roll = self._stick_roll.step(
+            roll_ff
+            + mapped_force(
+                roll_force,
+                roll_map.gain_ratio_per_n,
+                roll_map.sign,
+                roll_map.bias,
+                roll_map.deadzone_n,
+            ),
+            dt_s,
+        )
+        regime = schedule.throttle_regime or _NOMINAL_POWER.get(
+            guidance.phase,
+            "GROUND_IDLE" if ground else "CRUISE",
+        )
+        energy = self._energy.step(
+            snapshot,
+            dt_s,
+            target_airspeed_kt=guidance.target_airspeed_kt,
+            target_altitude_ft=guidance.target_altitude_ft,
+            pitch_force_n=pitch_force,
+            regime=regime,
+            perceived_airspeed_error_kt=samples["airspeed"].perceived_error,
+        )
+        yaw, yaw_trace = self._yaw.step(
+            samples["yaw"].perceived_error,
+            snapshot,
+            dt_s,
+            roll_command=roll,
+            throttle_command=energy.throttle,
+            decrab_active=decrab,
+            urgency=urgency,
+        )
+        pitch_trace.update(preview, rate_feedforward=pitch_ff, dynamic_pressure_scale=q_scale)
+        roll_trace.update(
+            reference_deg=bank.reference_deg, mode=bank.mode, rate_feedforward=roll_ff
+        )
+        trace: dict[str, Any] = {
+            "configuration_hash": self._hash,
+            "calibration_status": cfg.calibration_status,
+            "axis_ownership": dict.fromkeys(
+                ("pitch", "roll", "yaw", "throttle"), self.control_model_id
+            ),
+            "sequence": snapshot.sequence,
+            "urgency": urgency,
+            "perception": {k: s.model_dump() for k, s in samples.items()},
+            "pitch": pitch_trace,
+            "roll": roll_trace,
+            "yaw": yaw_trace,
+            "energy": energy.model_dump(),
+        }
+        self._previous, self._pitch_reference = snapshot, reference
+        return ControlOutput(
+            control_model_id=self.control_model_id,
+            pitch=pitch,
+            roll=roll,
+            yaw=yaw,
+            throttle=energy.throttle,
+            metadata={self.control_model_id: trace},
+        )
