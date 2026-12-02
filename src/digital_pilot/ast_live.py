@@ -56,7 +56,19 @@ CONTROLS = {
 PAUSE = "sim/time/paused"
 PAUSE_TOGGLE = "sim/operation/pause_toggle"
 RESET_FLIGHT = "sim/operation/reset_flight"
-AstOperation = Literal["reset", "reset_1B", "calibration", "1A", "1B"]
+AstOperation = Literal[
+    "reset",
+    "reset_1B",
+    "reset_2A",
+    "reset_2B",
+    "reset_2B_LANDING",
+    "calibration",
+    "1A",
+    "1B",
+    "2A",
+    "2B",
+    "2B_LANDING",
+]
 CROSSWIND_LIMIT_KT = 13.0
 BRAKE = "sim/cockpit2/controls/parking_brake_ratio"
 SERVOS = "sim/cockpit2/autopilot/servos_on"

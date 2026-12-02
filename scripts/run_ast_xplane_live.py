@@ -11,8 +11,15 @@ import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from digital_pilot.ast_approach import (
+    SCENARIOS,
+    ApproachId,
+    prepare_approach,
+    run_approach,
+    verify_approach_start,
+)
 from digital_pilot.ast_live import (
     CROSSWIND_LIMIT_KT,
     OBSERVATIONS,
@@ -145,21 +152,28 @@ def verify_calibration(path: Path | None, fingerprint: AstFingerprint) -> None:
         raise PermissionError("Calibration coverage or measured response is incomplete")
 
 
-def verify_1a_gate(run_id: str | None) -> None:
+def verify_flight_gate(run_id: str | None, expected: AstOperation) -> None:
     if run_id is None or not re.fullmatch(r"AST-LIVE-[0-9]{8}-[0-9A-Za-z]{2,12}", run_id):
-        raise PermissionError("1B requires a matching 1A pass record")
+        raise PermissionError(f"A matching {expected} pass record is required")
     root = RUNS / run_id
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     release = json.loads((root / "release_state.json").read_text(encoding="utf-8"))
     if (
         report.get("run_id") != run_id
-        or report.get("operation") != "1A"
+        or report.get("operation") != expected
         or report.get("status") != "PASS"
         or release.get("verified") is not True
-        or report.get("measurements", {}).get("liftoff_verified") is not True
+        or (
+            expected in {"1A", "1B"}
+            and report.get("measurements", {}).get("liftoff_verified") is not True
+        )
+        or (
+            expected == "2A"
+            and report.get("measurements", {}).get("stable_reacquisition_agl_ft") is None
+        )
         or report.get("audit_sha256") != digest(root / "flight.jsonl")
     ):
-        raise PermissionError("The 1A prerequisite has not passed with verified release")
+        raise PermissionError(f"The {expected} prerequisite has not passed with verified release")
 
 
 async def run(args: argparse.Namespace) -> int:
@@ -185,7 +199,11 @@ async def run(args: argparse.Namespace) -> int:
     adapter = AircraftAdapter(package, reader, observation_datarefs=OBSERVATIONS)
     mission, config = load_mission(ROOT), load_controller(ROOT)
     initial = await adapter.read_snapshot()
-    if not (args.reset_takeoff or args.reset_crosswind):
+    approach_name = cast("ApproachId | None", args.setup_approach or args.execute_approach)
+    scenario = SCENARIOS[approach_name] if approach_name is not None else None
+    if scenario is not None and args.execute_approach:
+        verify_approach_start(mission, scenario, initial)
+    elif scenario is None and not (args.reset_takeoff or args.reset_crosswind):
         verify_start(
             mission,
             initial,
@@ -226,7 +244,11 @@ async def run(args: argparse.Namespace) -> int:
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode != 0:
         raise PermissionError("Commit tracked changes before arming AST live or calibration")
     operation: AstOperation
-    if args.reset_crosswind:
+    if args.setup_approach:
+        operation = cast("AstOperation", f"reset_{args.setup_approach}")
+    elif args.execute_approach:
+        operation = cast("AstOperation", args.execute_approach)
+    elif args.reset_crosswind:
         operation = "reset_1B"
     elif args.reset_takeoff:
         operation = "reset"
@@ -238,8 +260,12 @@ async def run(args: argparse.Namespace) -> int:
         operation = "1A"
     authorization = load_arm(args, operation)
     if args.reset_crosswind or args.execute_1b:
-        verify_1a_gate(args.prior_1a)
-    if args.execute_1a or args.execute_1b:
+        verify_flight_gate(args.prior_1a, "1A")
+    if scenario is not None:
+        verify_flight_gate(args.prior_1b, "1B")
+        if scenario.scenario_id.startswith("2B"):
+            verify_flight_gate(args.prior_2a, "2A")
+    if args.execute_1a or args.execute_1b or args.execute_approach:
         verify_calibration(args.calibration, fingerprint)
 
     run_dir = RUNS / args.run_id
@@ -273,7 +299,11 @@ async def run(args: argparse.Namespace) -> int:
         authority.request_lease(authorization, "G12", ttl_s=480, max_writes=2000)
         report: dict[str, Any] = {"run_id": args.run_id, "operation": operation, "status": "FAIL"}
         try:
-            if args.reset_takeoff or args.reset_crosswind:
+            if args.setup_approach and scenario is not None:
+                report["measurements"] = await prepare_approach(exercise, scenario)
+            elif args.execute_approach and scenario is not None:
+                report["measurements"] = await run_approach(exercise, authorization, scenario)
+            elif args.reset_takeoff or args.reset_crosswind:
                 report["measurements"] = await exercise.reset_takeoff(
                     crosswind=args.reset_crosswind
                 )
@@ -331,19 +361,27 @@ def main() -> int:
     modes.add_argument("--reset-takeoff", action="store_true")
     modes.add_argument("--execute-1a", action="store_true")
     modes.add_argument("--execute-1b", action="store_true")
+    modes.add_argument("--setup-approach", choices=tuple(SCENARIOS))
+    modes.add_argument("--execute-approach", choices=tuple(SCENARIOS))
     modes.add_argument("--reset-crosswind", action="store_true")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--authorization", type=Path)
     parser.add_argument("--calibration", type=Path)
     parser.add_argument("--prior-1a")
+    parser.add_argument("--prior-1b")
+    parser.add_argument("--prior-2a")
     args = parser.parse_args()
     if not re.fullmatch(r"AST-(?:LIVE|CAL|SCENE)-[0-9]{8}-[0-9A-Za-z]{2,12}", args.run_id):
         parser.error("Expected an AST-LIVE, AST-CAL or AST-SCENE RUN_ID")
-    if (args.reset_takeoff or args.reset_crosswind) and not args.run_id.startswith("AST-SCENE-"):
+    if (
+        args.reset_takeoff or args.reset_crosswind or args.setup_approach
+    ) and not args.run_id.startswith("AST-SCENE-"):
         parser.error("Scene setup requires an AST-SCENE RUN_ID")
     if (args.calibrate or args.calibrate_crosswind) and not args.run_id.startswith("AST-CAL-"):
         parser.error("Ground calibration requires an AST-CAL RUN_ID")
-    if (args.execute_1a or args.execute_1b) and not args.run_id.startswith("AST-LIVE-"):
+    if (args.execute_1a or args.execute_1b or args.execute_approach) and not args.run_id.startswith(
+        "AST-LIVE-"
+    ):
         parser.error("1A requires an AST-LIVE RUN_ID")
     try:
         return asyncio.run(run(args))
