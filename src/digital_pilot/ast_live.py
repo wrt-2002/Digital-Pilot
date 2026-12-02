@@ -24,6 +24,7 @@ from digital_pilot.control.energy_inceptor import PulsedEnergyInceptorConfig
 from digital_pilot.control.four_axis_spm import FourAxisPilotController, FourAxisSPMConfig
 from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
 from digital_pilot.control.hess_yaw import HessYawConfig, HessYawMapping
+from digital_pilot.control.lateral_guidance import clip
 from digital_pilot.control.lateral_state import number, wrapped_degrees
 from digital_pilot.control.perceptual_gate import PerceptualChannelConfig, PerceptualGateConfig
 from digital_pilot.control.roll_config import HessRollManifest, LateralIntent
@@ -191,6 +192,21 @@ def runway_position(
     return mission.runway.to_runway_frame(
         number(snapshot, "position.latitude_deg"), number(snapshot, "position.longitude_deg")
     )
+
+
+def initial_climb_bank_reference(
+    mission: FullMissionConfig,
+    snapshot: AircraftStateSnapshot,
+    cross_track_m: float,
+) -> float:
+    """Demand right bank for left-of-runway position or leftward drift."""
+    runway_true = math.radians(mission.runway.true_heading_deg)
+    east_mps = number(snapshot, "velocity.local_x_mps")
+    south_mps = number(snapshot, "velocity.local_z_mps")
+    # RunwayGeometry uses positive cross track to the left of the centerline.
+    leftward_mps = -east_mps * math.cos(runway_true) - south_mps * math.sin(runway_true)
+    rightward_acceleration = 0.10 * cross_track_m + 0.64 * leftward_mps
+    return clip(math.degrees(math.atan2(rightward_acceleration, 9.80665)), 12.0)
 
 
 def verify_common(snapshot: AircraftStateSnapshot, *, allow_paused: bool = False) -> None:
@@ -751,7 +767,7 @@ class AstExercise:
             if not ground:
                 lateral = LateralIntent(
                     mode="bank_hold",
-                    bank_deg=max(-8.0, min(8.0, 0.4 * heading_error + 0.3 * cross)),
+                    bank_deg=initial_climb_bank_reference(mission, snapshot, cross),
                 )
             output = controller.step(guidance, snapshot, dt, lateral_intent=lateral)
             decision = envelope.review(

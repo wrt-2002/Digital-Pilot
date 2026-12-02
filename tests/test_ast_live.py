@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,7 @@ from digital_pilot.ast_live import (
     SURFACES,
     AstAuthorization,
     AstExercise,
+    initial_climb_bank_reference,
     load_controller,
     load_mission,
 )
@@ -197,6 +199,8 @@ class Bench:
                 "airframe.on_ground": ground,
                 "controls.parking_brake_ratio": self.brake,
                 "ground.speed_mps": 0.0,
+                "velocity.local_x_mps": 0.0,
+                "velocity.local_z_mps": 0.0,
                 "wing.flap_ratio": 0.0,
                 "pilot_input.pitch": pitch,
                 "pilot_input.roll": roll,
@@ -324,3 +328,18 @@ def test_ground_calibration_measures_surface_and_engine_response(
 
     monkeypatch.setattr("digital_pilot.ast_live.asyncio.sleep", fast_sleep)
     asyncio.run(exercise())
+
+
+def test_initial_climb_bank_damps_cross_track_velocity():
+    mission = load_mission(ROOT)
+    heading = math.radians(mission.runway.true_heading_deg)
+    leftward_speed = 2.0
+    state = sample(
+        **{
+            "velocity.local_x_mps": -leftward_speed * math.cos(heading),
+            "velocity.local_z_mps": -leftward_speed * math.sin(heading),
+        }
+    )
+    assert initial_climb_bank_reference(mission, state, 0) == pytest.approx(7.436, abs=0.01)
+    assert initial_climb_bank_reference(mission, state, 40) == 12.0
+    assert initial_climb_bank_reference(mission, state, -40) == -12.0
