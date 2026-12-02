@@ -190,9 +190,8 @@ class FourAxisPilotController:
             self._initial_climb_highest_agl_ft = 0.0
         elif phase is MissionPhaseState.INITIAL_CLIMB and not ground:
             self._initial_climb_highest_agl_ft = max(self._initial_climb_highest_agl_ft, agl)
-            release = (
-                (self._initial_climb_highest_agl_ft - cfg.rotation_preview_hold_agl_ft)
-                / (cfg.rotation_preview_release_agl_ft - cfg.rotation_preview_hold_agl_ft)
+            release = (self._initial_climb_highest_agl_ft - cfg.rotation_preview_hold_agl_ft) / (
+                cfg.rotation_preview_release_agl_ft - cfg.rotation_preview_hold_agl_ft
             )
             rotation = self._rotation_at_liftoff_deg * (1.0 - min(1.0, max(0.0, release)))
         else:
@@ -244,14 +243,17 @@ class FourAxisPilotController:
         agl = number(observation, "altitude.agl_ft")
         raw_ias = number(observation, IAS)
         ias = ast_control_ias(
-            observation, ground_takeoff=guidance.phase is MissionPhaseState.TAKEOFF_ROLL,
+            observation,
+            ground_takeoff=guidance.phase is MissionPhaseState.TAKEOFF_ROLL,
         )
         if ias != raw_ias:
             snapshot = observation.model_copy(update={"signals": {**observation.signals, IAS: ias}})
         actual_bank = number(snapshot, "attitude.roll_deg")
-        if (
-            abs(number(snapshot, "rates.roll_deg_s")) > roll_cfg.execution.maximum_roll_rate_deg_s
-            or abs(number(snapshot, "aero.sideslip_deg")) > roll_cfg.execution.maximum_sideslip_deg
+        beta = number(snapshot, "aero.sideslip_deg")
+        if abs(
+            number(snapshot, "rates.roll_deg_s")
+        ) > roll_cfg.execution.maximum_roll_rate_deg_s or (
+            not ground and abs(beta) > roll_cfg.execution.maximum_sideslip_deg
         ):
             raise ValueError("Roll rate or sideslip envelope exceeded")
         decrab = schedule.decrab_active or False

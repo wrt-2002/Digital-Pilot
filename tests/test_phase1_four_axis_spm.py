@@ -563,3 +563,23 @@ def test_rotation_preview_survives_liftoff_then_releases_without_rearming(config
     assert step(5, "INITIAL_CLIMB", 100.0, False)["rotation_preview_deg"] == pytest.approx(0.0)
     controller.reset()
     assert step(0, "INITIAL_CLIMB", 0.59, False)["rotation_preview_deg"] == pytest.approx(0.0)
+
+
+def test_ground_crosswind_angle_does_not_replace_airborne_sideslip_limit(config):
+    controller = FourAxisPilotController(config)
+    ground = {
+        "airframe.on_ground": True,
+        "airspeed.indicated_kt": 0.0,
+        "altitude.agl_ft": 0.3,
+        "aero.sideslip_deg": -89.7,
+    }
+    output = controller.step(mission("TAKEOFF_ROLL"), snapshot(0, **ground), 0.1)
+    assert output.yaw > 0
+    with pytest.raises(ValueError, match="sideslip"):
+        controller.step(
+            mission("INITIAL_CLIMB"), snapshot(1, **{**ground, "airframe.on_ground": False}), 0.1
+        )
+    with pytest.raises(ValueError, match="Yaw sideslip or rate"):
+        controller.step(
+            mission("TAKEOFF_ROLL"), snapshot(2, **{**ground, "rates.yaw_deg_s": 46.0}), 0.1
+        )

@@ -186,10 +186,9 @@ class HessYawControlModel:
     def _check_envelope(self, snapshot: AircraftStateSnapshot) -> float:
         beta = number(snapshot, "aero.sideslip_deg")
         rate = number(snapshot, "rates.yaw_deg_s")
-        if (
-            abs(beta) > self.config.maximum_sideslip_deg
-            or abs(rate) > self.config.maximum_yaw_rate_deg_s
-        ):
+        if (not on_ground(snapshot) and abs(beta) > self.config.maximum_sideslip_deg) or abs(
+            rate
+        ) > self.config.maximum_yaw_rate_deg_s:
             raise ValueError("Yaw sideslip or rate envelope exceeded")
         return beta
 

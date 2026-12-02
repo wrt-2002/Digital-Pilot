@@ -307,7 +307,6 @@ def approved_envelope(config: FourAxisSPMConfig) -> FlightEnvelopeSupervisor:
     bands = {
         "attitude.pitch_deg": SignalBand(minimum=-10, maximum=18, unit="deg", source_key=source),
         "attitude.roll_deg": SignalBand(minimum=-20, maximum=20, unit="deg", source_key=source),
-        "aero.sideslip_deg": SignalBand(minimum=-10, maximum=10, unit="deg", source_key=source),
         "vertical_speed.fpm": SignalBand(minimum=-600, maximum=1600, unit="fpm", source_key=source),
     }
     spec = {
@@ -762,6 +761,7 @@ class AstExercise:
         saw_liftoff = False
         max_cross = 0.0
         max_beta = 0.0
+        max_ground_air_angle = 0.0
         recent_climb = []
         previous_time = None
         phase_started = None
@@ -797,7 +797,22 @@ class AstExercise:
                 number(snapshot, "navigation.heading_deg"),
             )
             max_cross = max(max_cross, abs(cross))
-            max_beta = max(max_beta, abs(number(snapshot, "aero.sideslip_deg")))
+            beta = abs(number(snapshot, "aero.sideslip_deg"))
+            if ground:
+                max_ground_air_angle = max(max_ground_air_angle, beta)
+                if number(snapshot, "ground.speed_mps") >= 8.0:
+                    track_error = wrapped_degrees(
+                        mission.runway.true_heading_deg,
+                        number(snapshot, "navigation.track_true_deg"),
+                    )
+                    if abs(track_error) > targets.maximum_runway_heading_error_deg:
+                        raise RuntimeError(
+                            f"Runway ground-track angle exceeded: {track_error:.2f} deg"
+                        )
+            else:
+                max_beta = max(max_beta, beta)
+                if beta > 10.0:
+                    raise RuntimeError(f"Airborne sideslip envelope exceeded: {beta:.2f} deg")
             if (
                 abs(cross) >= MAX_CROSS_TRACK_M
                 or abs(heading_error) >= targets.maximum_runway_heading_error_deg
@@ -893,6 +908,7 @@ class AstExercise:
                     "liftoff_verified": True,
                     "max_abs_cross_track_m": max_cross,
                     "max_abs_sideslip_deg": max_beta,
+                    "max_ground_relative_air_angle_deg": max_ground_air_angle,
                     "rotation_to_initial_climb": True,
                     **(
                         {"measured_wind_kt": [min(wind_observed), max(wind_observed)]}
