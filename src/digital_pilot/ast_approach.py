@@ -41,9 +41,6 @@ PREPARE_DATAREFS = {
     "sim/flightmodel/position/local_vy",
     "sim/flightmodel/position/local_vz",
     FLAPS,
-    WIND_SPEED,
-    WIND_DIRECTION,
-    WIND_GUST,
     PLANEPATH_OVERRIDE_DATAREF,
 }
 
@@ -160,7 +157,6 @@ async def verify_weather(exercise: AstExercise, scenario: ApproachScenario) -> N
 
 
 async def prepare_approach(exercise: AstExercise, scenario: ApproachScenario) -> dict[str, Any]:
-    await exercise.set_paused(True)
     original = await release_snapshot(exercise.reader)
     if (
         not original["paused"]
@@ -169,6 +165,7 @@ async def prepare_approach(exercise: AstExercise, scenario: ApproachScenario) ->
         or any(abs(v) > 0.02 for v in original["controls"].values())
     ):
         raise PermissionError("Approach setup requires a paused and neutralized isolated simulator")
+    await verify_weather(exercise, scenario)
     mission = exercise.mission
     lat, lon = mission.runway.from_runway_frame(scenario.initial_along_m, scenario.initial_cross_m)
     msl_ft = (
@@ -189,17 +186,13 @@ async def prepare_approach(exercise: AstExercise, scenario: ApproachScenario) ->
     east = tas_mps * math.sin(radians) - wind_mps * math.sin(wind_angle)
     north = tas_mps * math.cos(radians) - wind_mps * math.cos(wind_angle)
 
-    for ref, value in (
-        (WIND_SPEED, scenario.wind_speed_kt),
-        (WIND_DIRECTION, expected_wind_true(mission, scenario)),
-        (WIND_GUST, scenario.gust_increment_kt),
-    ):
-        await _write_setup(exercise, ref, (value,))
-    await verify_weather(exercise, scenario)
     await exercise.set_brake(False)
     await _write_setup(exercise, FLAPS, (0.33333333,))
     await _write_setup(exercise, PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(True))
     try:
+        override = (await read_finite(exercise.reader, (PLANEPATH_OVERRIDE_DATAREF,)))[0]
+        if override != planepath_override_values(True):
+            raise RuntimeError("Independent readback did not confirm the approach setup override")
         position = (lat, lon, msl_ft * 0.3048, 1.0, 0.0, runway_true, 1.0)
         permit = exercise.authority.issue_position_permit(position)
         await exercise.gateway.write_position(permit, position)
@@ -209,6 +202,9 @@ async def prepare_approach(exercise: AstExercise, scenario: ApproachScenario) ->
         await _write_setup(exercise, "sim/flightmodel/position/local_vz", (-north,))
     finally:
         await _write_setup(exercise, PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(False))
+    override = (await read_finite(exercise.reader, (PLANEPATH_OVERRIDE_DATAREF,)))[0]
+    if override != planepath_override_values(False):
+        raise RuntimeError("Independent readback did not confirm normal approach physics")
     initial = await exercise.snapshot()
     await exercise.send(
         ControlOutput(
@@ -261,8 +257,11 @@ async def run_approach(
     previous_time = None
     climb_trigger_agl = None
     stable_duration = 0.0
+    unstable_duration = 0.0
     max_cross = 0.0
     max_beta = 0.0
+    previous_airborne_sink = None
+    flare_started = False
     pulses = 0
     start = time.monotonic()
     for index in range(1800):
@@ -280,12 +279,23 @@ async def run_approach(
         agl = number(snapshot, "altitude.agl_ft")
         climb = number(snapshot, "vertical_speed.fpm")
         beta = abs(number(snapshot, "aero.sideslip_deg"))
+        wind_kt = number(snapshot, "ast.wind_speed_kt")
+        relative_wind = math.radians(
+            wrapped_degrees(
+                number(snapshot, "ast.wind_heading_deg_mag"),
+                mission.runway.magnetic_heading_deg,
+            )
+        )
+        headwind_kt = wind_kt * math.cos(relative_wind)
+        crosswind_from_right_kt = wind_kt * math.sin(relative_wind)
         max_cross = max(max_cross, abs(cross))
         max_beta = max(max_beta, beta)
         if snapshot.signals["airframe.on_ground"] is True:
-            if scenario.scenario_id != "2B_LANDING" or not 0 <= along <= 650 or abs(cross) > 12.0:
+            if not flare_started or not 0 <= along <= 650 or abs(cross) > 12.0:
                 raise RuntimeError("Unexpected or out-of-corridor ground contact on approach")
-            sink = max(0, -climb)
+            if previous_airborne_sink is None:
+                raise RuntimeError("Touchdown has no immediately preceding airborne observation")
+            sink = max(0.0, -climb, previous_airborne_sink)
             if sink > 400:
                 raise RuntimeError(f"Touchdown sink exceeded the criterion: {sink:.1f} ft/min")
             return {
@@ -294,6 +304,7 @@ async def run_approach(
                 "touchdown_sink_fpm": sink,
                 "throttle_discrete_steps": pulses,
             }
+        previous_airborne_sink = -climb
         if beta > 10.0 or not 45 <= ias <= 90 or abs(cross) > 160:
             raise RuntimeError(
                 f"Approach envelope exceeded: beta={beta:.2f}, IAS={ias:.2f}, cross={cross:.2f}"
@@ -307,15 +318,33 @@ async def run_approach(
                 else "APPROACH"
             )
         )
-        if scenario.scenario_id == "2B" and climb_trigger_agl is None and agl <= 350:
-            climb_trigger_agl = agl
-            exercise.audit(
-                {
-                    "event": "go_around_triggered",
-                    "trigger_agl_ft": agl,
-                    "reason": "prebriefed low-altitude gust-boundary test",
-                }
-            )
+        unstable = agl <= 350 and (
+            abs(cross) > mission.targets.maximum_approach_cross_track_m
+            or climb < -550
+            or abs(ias - 65.0) > 10.0
+            or (headwind_kt <= -4.0 and (ias < 60.0 or climb < -475))
+        )
+        unstable_duration = unstable_duration + dt if unstable else 0.0
+        if (
+            climb_trigger_agl is None
+            and unstable_duration >= mission.targets.approach_instability_hold_s
+        ):
+            if scenario.scenario_id == "2B_LANDING":
+                raise RuntimeError("Recoverable gust approach became unstable below 350 ft AGL")
+            if scenario.scenario_id == "2B":
+                climb_trigger_agl = agl
+                exercise.audit(
+                    {
+                        "event": "go_around_triggered",
+                        "trigger_agl_ft": agl,
+                        "reason": "measured low-altitude approach instability",
+                        "instability_duration_s": unstable_duration,
+                        "ias_kt": ias,
+                        "sink_fpm": -climb,
+                        "headwind_kt": headwind_kt,
+                        "cross_track_m": cross,
+                    }
+                )
         if climb_trigger_agl is not None:
             phase = MissionPhaseState.GO_AROUND
             pitch = max(5.0, min(10.0, 7.5 + 0.15 * (ias - 75)))
@@ -329,9 +358,17 @@ async def run_approach(
                     "max_abs_sideslip_deg": max_beta,
                     "throttle_discrete_steps": pulses,
                 }
-        elif scenario.scenario_id == "2B_LANDING" and agl <= 22:
+        elif scenario.scenario_id == "2B" and agl < 100:
+            raise RuntimeError("The gust-boundary approach never triggered a measured go-around")
+        elif scenario.scenario_id == "2B_LANDING" and agl <= 22 and -200 <= along <= 650:
             phase = MissionPhaseState.FLARE
-            schedule = FourAxisScheduleOverride(throttle_regime="FLARE_IDLE", decrab_active=True)
+            flare_started = True
+            pitch = max(2.0, min(7.5, 3.5 + 0.011 * (-150.0 - climb)))
+            schedule = FourAxisScheduleOverride(
+                throttle_regime="FLARE_IDLE",
+                decrab_active=True,
+                crosswind_from_right_kt=crosswind_from_right_kt,
+            )
         if scenario.scenario_id == "2A":
             stable = abs(cross) <= 12 and abs(ias - 65.0) <= 6 and abs(altitude_error) <= 55
             stable_duration = stable_duration + dt if stable else 0.0
@@ -401,6 +438,8 @@ async def run_approach(
                 "along_m": along,
                 "cross_track_m": cross,
                 "glide_error_ft": altitude_error,
+                "headwind_kt": headwind_kt,
+                "crosswind_from_right_kt": crosswind_from_right_kt,
             },
         )
     raise RuntimeError("Approach scenario timed out")

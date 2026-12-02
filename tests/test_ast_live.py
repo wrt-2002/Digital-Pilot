@@ -10,6 +10,15 @@ from typing import Literal
 
 import pytest
 
+from digital_pilot.ast_approach import (
+    SCENARIOS,
+    WIND_DIRECTION,
+    WIND_GUST,
+    WIND_SPEED,
+    approach_commands,
+    approach_path_agl_ft,
+    prepare_approach,
+)
 from digital_pilot.ast_live import (
     BRAKE,
     CONTROLS,
@@ -231,6 +240,65 @@ class IndependentReader:
 
     async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
         return await self.bench.read_datarefs(refs)
+
+
+def test_2a_intercept_commands_left_bank_for_a_right_of_runway_offset() -> None:
+    mission = load_mission(ROOT)
+    scenario = SCENARIOS["2A"]
+    snapshot = sample(
+        **{
+            IAS: scenario.initial_ias_kt,
+            "altitude.msl_ft": (
+                mission.runway.elevation_ft
+                + approach_path_agl_ft(scenario.initial_along_m)
+                + scenario.initial_glide_offset_ft
+            ),
+            "ground.speed_mps": 35.0,
+            "vertical_speed.fpm": -350.0,
+            "velocity.local_x_mps": 0.0,
+            "velocity.local_z_mps": 0.0,
+        }
+    )
+    _, bank, glide_error = approach_commands(
+        mission, snapshot, scenario.initial_along_m, scenario.initial_cross_m
+    )
+    assert bank < 0 and glide_error == pytest.approx(-120.0)
+
+
+def test_2a_mismatched_native_preset_leaves_scene_untouched() -> None:
+    class StaleCrosswindBench(Bench):
+        async def read_datarefs(self, refs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+            weather = {
+                "sim/weather/use_real_weather_bool": (0.0,),
+                WIND_SPEED: (9.0,),
+                WIND_DIRECTION: (335.0,),
+                WIND_GUST: (2.0,),
+            }
+            if WIND_SPEED in refs:
+                return tuple(weather[ref] for ref in refs)
+            return await super().read_datarefs(refs)
+
+    async def exercise() -> None:
+        authority = FlightControlAuthorityManager()
+        bench = StaleCrosswindBench(authority, mismatch=False)
+        bench.paused = 1.0
+        ast = AstExercise(
+            bench.mission,
+            load_controller(ROOT),
+            authority,
+            bench,
+            IndependentReader(bench),
+            bench.snapshot,
+            lambda _: None,
+            "fixture",
+        )
+        with pytest.raises(RuntimeError, match="native weather profile did not read back"):
+            await prepare_approach(ast, SCENARIOS["2A"])
+        assert bench.paused == bench.brake == 1.0
+        assert bench.writes == []
+        assert bench.planepath == (0.0,) * 20
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("mismatch", [False, True])

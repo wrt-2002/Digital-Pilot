@@ -1,4 +1,4 @@
-"""AST 1A on an isolated loopback X-Plane 11 test bench."""
+"""AST four-axis exercises on an isolated loopback X-Plane 11 test bench."""
 
 from __future__ import annotations
 
@@ -84,15 +84,25 @@ def load_arm(args: argparse.Namespace, operation: AstOperation) -> AstAuthorizat
             or not campaign.get("user_instruction")
         ):
             raise PermissionError("The local campaign grant does not cover this operation")
+    profile = {
+        "1B": "native_crosswind_from_right",
+        "2A": "native_light_headwind",
+        "2B": "native_left_crosswind_gust_boundary",
+        "2B_LANDING": "native_left_crosswind_recoverable_gust",
+    }
     scene = FlightSceneBaseline(
         simulator_desktop_only=True,
         aircraft_id=C172_STEAM_ID,
         airport_icao="CYKF",
         runway_id="26",
-        checkpoint_id="braked_engine_running_near_threshold",
+        checkpoint_id=(
+            "airborne_approach_intercept"
+            if operation.removeprefix("reset_") in SCENARIOS
+            else "braked_engine_running_near_threshold"
+        ),
         scenario_id=f"AST_{operation}",
         scenario_version="1.0.0",
-        weather_profile_id="calm",
+        weather_profile_id=profile.get(operation.removeprefix("reset_"), "calm"),
         payload_profile_id="current_stock_c172",
         center_of_gravity_profile_id="current_stock_c172",
         failure_profile_id="none",
@@ -129,7 +139,7 @@ def load_arm(args: argparse.Namespace, operation: AstOperation) -> AstAuthorizat
 
 def verify_calibration(path: Path | None, fingerprint: AstFingerprint) -> None:
     if path is None:
-        raise PermissionError("1A requires a successful matching ground calibration record")
+        raise PermissionError("AST live control requires a successful matching ground calibration")
     calibration = AstCalibration.model_validate_json(path.read_text(encoding="utf-8"))
     if calibration.fingerprint != fingerprint:
         raise PermissionError(
@@ -179,7 +189,7 @@ def verify_flight_gate(run_id: str | None, expected: AstOperation) -> None:
 async def run(args: argparse.Namespace) -> int:
     settings = get_settings()
     if settings.xpc_host != "127.0.0.1" or settings.xpc_port != 49009:
-        raise PermissionError("AST 1A only allows the local XPlaneConnect endpoint")
+        raise PermissionError("AST only allows the local XPlaneConnect endpoint")
     plane = settings.c172sp_acf_path
     lua = plane.parent / "plugins/xlua/scripts/c172_IAS/c172_IAS.lua"
     if digest(plane) != KNOWN_ACF or digest(lua) != KNOWN_IAS_LUA:
