@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from digital_pilot import behavior
 from digital_pilot.provenance import GroundWriteAuthorization, SceneBaseline
 from digital_pilot.settings import get_settings
 from digital_pilot.simulator.xpc import ReadOnlyXpcGateway, XpcConnectionError
@@ -366,7 +367,8 @@ class ControlledXpcGateway:
     ) -> None:
         permit.consume(dataref, values, self.manager_id)
         packet = self.build_dref_packet(dataref, values)
-        await asyncio.to_thread(self._write_packet_sync, packet)
+        with behavior.transmission("discrete", dataref, values, origin="ground_test"):
+            await asyncio.to_thread(self._write_packet_sync, packet)
 
     async def write_controls(
         self, permit: WritePermit, values: tuple[float, ...], aircraft: int = 0
@@ -374,13 +376,15 @@ class ControlledXpcGateway:
         target = f"CTRL:{aircraft}"
         permit.consume(target, values, self.manager_id)
         packet = self.build_ctrl_packet(values, aircraft)
-        await asyncio.to_thread(self._write_packet_sync, packet)
+        with behavior.transmission("continuous", target, values, origin="ground_test"):
+            await asyncio.to_thread(self._write_packet_sync, packet)
 
     def _write_packet_sync(self, packet: bytes) -> None:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as sock:
                 sock.settimeout(self.timeout_s)
                 sock.sendto(packet, (self.host, self.port))
+                behavior.packet_sent()
         except (TimeoutError, OSError) as exc:
             raise XpcConnectionError(
                 f"Controlled XPC write failed for {self.host}:{self.port}: {exc}"

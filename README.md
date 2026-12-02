@@ -96,5 +96,32 @@ continuous interval exceeds one second.
 Use `--source xpc` only while X-Plane 11 and XPlaneConnect are running. It remains
 read-only.
 
+## Behavior recordings
+
+Shadow runs, controlled ground and mission stages, and roll/navigation experiments write
+`behavior/<capture-id>/` under their run directory. Each capture has a versioned `events.jsonl`,
+a `manifest.json`, a `summary.json`, and four UTF-8 CSVs for task intervals, discrete actions,
+continuous controls, and cognition. The capture ID separates repeated invocations under the
+same run ID. Use the original event sequence and causal IDs to join decision, action, and
+sample records.
+
+Event time uses the monotonic clock, anchored to UTC in the manifest. Simulator times identify
+the latest sampled frame, and active simulator durations are calculated within a clock segment.
+Timed perception also carries its own logical clock. The CSVs leave unavailable times blank.
+Continuous commands record simulator readbacks already present in the runner. A send timestamp
+identifies a successful local socket send and the readback is recorded separately.
+
+The summary reports recording status independently of the flight result. Buffer overflow and
+writer errors leave the flight path running, and a capture missing its summary or run-end event
+is incomplete. After the run has stopped, rebuild the CSVs from the available raw events.
+
+```powershell
+python -m digital_pilot.cli export-behavior --capture <run-dir>/behavior/<capture-id>
+```
+
+For new model components, use `behavior.span` for observable intervals and `behavior.point` for
+instantaneous changes. Attach observed sample IDs and link downstream actions to the relevant
+decision. Keep event payloads stable and JSON-compatible so older captures remain exportable.
+
 See `docs/handoff/DEVICE_HANDOFF.md` for deployment, interfaces, safety boundaries,
 test status and continued-development guidance.

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from digital_pilot import behavior
 from digital_pilot.ground_control import ControlledXpcGateway
 from digital_pilot.provenance import FlightSceneBaseline, FlightWriteAuthorization
 from digital_pilot.safety import AircraftStateContinuityMonitor
@@ -519,14 +520,19 @@ class ControlledFlightXpcGateway:
         values = control_values(output)
         permit.consume(values, self.manager_id)
         packet = ControlledXpcGateway.build_ctrl_packet(values)
-        await asyncio.to_thread(self._write_packet_sync, packet)
+        with behavior.transmission(
+            "continuous", "CTRL:0", values, origin="simulator",
+            pitch=output.pitch, roll=output.roll, yaw=output.yaw, throttle=output.throttle,
+        ):
+            await asyncio.to_thread(self._write_packet_sync, packet)
 
     async def write_dataref(
         self, permit: FlightDatarefPermit, dataref: str, values: tuple[float, ...]
     ) -> None:
         permit.consume(dataref, values, self.manager_id)
         packet = ControlledXpcGateway.build_dref_packet(dataref, values)
-        await asyncio.to_thread(self._write_packet_sync, packet)
+        with behavior.transmission("discrete", dataref, values, origin="simulator"):
+            await asyncio.to_thread(self._write_packet_sync, packet)
 
     async def write_command(
         self,
@@ -536,7 +542,8 @@ class ControlledFlightXpcGateway:
     ) -> None:
         permit.consume(command, operation, self.manager_id)
         packet = ControlledXpcGateway.build_command_packet(command, operation)
-        await asyncio.to_thread(self._write_packet_sync, packet)
+        with behavior.transmission("discrete", command, None, operation, origin="simulator"):
+            await asyncio.to_thread(self._write_packet_sync, packet)
 
     @staticmethod
     def build_position_packet(
@@ -568,13 +575,17 @@ class ControlledFlightXpcGateway:
     ) -> None:
         permit.consume(aircraft_index, values, self.manager_id)
         packet = self.build_position_packet(values, aircraft_index=aircraft_index)
-        await asyncio.to_thread(self._write_packet_sync, packet)
+        with behavior.transmission(
+            "discrete", f"POSI:{aircraft_index}", values, origin="test_setup"
+        ):
+            await asyncio.to_thread(self._write_packet_sync, packet)
 
     def _write_packet_sync(self, packet: bytes) -> None:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as sock:
                 sock.settimeout(self.timeout_s)
                 sock.sendto(packet, (self.host, self.port))
+                behavior.packet_sent()
         except (TimeoutError, OSError) as exc:
             raise XpcConnectionError(
                 f"Controlled flight XPC write failed for {self.host}:{self.port}: {exc}"

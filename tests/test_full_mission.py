@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import inspect
+import json
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -10,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
+from digital_pilot import behavior
 from digital_pilot.control.hess_config import (
     HessMissionControlConfig,
     HessModelManifest,
@@ -40,6 +43,8 @@ from digital_pilot.mission_execution import (
     _remaining_cycle_sleep_s,
 )
 from digital_pilot.mission_metrics import write_mission_metrics
+from digital_pilot.perception.mission_vision_capture import MissionVisionRecorder
+from digital_pilot.perception.timed_vision import VisionTimingConfig
 from digital_pilot.provenance import FlightSceneBaseline, FlightWriteAuthorization
 from digital_pilot.types import AircraftStateSnapshot
 
@@ -1446,6 +1451,174 @@ async def test_g12_full_chain_demo_continues_through_landing_and_shutdown(
     assert MissionPhaseState.SHUTDOWN in result.completed_phases
     assert result.authority_released
     assert gateway.controls == (0.0, 0.0, 0.0, 0.0)
+
+
+@pytest.mark.asyncio
+async def test_full_mission_vision_observer_preserves_guidance_and_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("digital_pilot.mission_execution.asyncio.sleep", _no_sleep)
+    config = _config()
+    visual = VisionTimingConfig.load(
+        Path("configs/aircraft/xplane11.laminar.c172sp.steam/vision_timing.yaml")
+    )
+    outputs = []
+    with MissionVisionRecorder(tmp_path / "vision", visual, "emma", provenance={}) as recorder:
+        for mode in ("off", "emma"):
+            authority = FlightControlAuthorityManager()
+            gateway = _AdaptiveGateway(authority.manager_id)
+            reader = _AdaptiveReader(config, gateway)
+            audit = tmp_path / f"{mode}.jsonl"
+            executor = FullMissionExecutor(
+                config, "G12", authority, gateway, reader, JsonlMissionAudit(audit), sample_hz=2.0,
+                vision_observer=recorder.record if mode == "emma" else None,
+            )
+            reader.executor = executor
+            result = await executor.run(
+                _authorization(), _scene(), fingerprint_matches=True,
+                continue_advisory_failures=True, continue_through_landing=True, maximum_steps=500,
+            )
+            assert result.final_phase is MissionPhaseState.COMPLETE
+            if mode == "emma":
+                recorder.outcome = result
+            records = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+            outputs.append([
+                (row["phase"], row["target_values"],
+                 (row["cognitive_trace"] or {}).get("guidance"))
+                for row in records if row["event_type"] in {"cognitive_cycle", "control_write"}
+            ])
+    assert outputs[0] == outputs[1]
+    capture = json.loads((tmp_path / "vision/capture.json").read_text(encoding="utf-8"))
+    assert capture["result"]["final_phase"] == "COMPLETE"
+    assert capture["dropped_frames"] == 0
+    assert capture["capture_error"] is None
+    assert '"phase":"ROLLOUT"' in (tmp_path / "vision/frames.jsonl").read_text()
+
+
+@pytest.mark.asyncio
+async def test_full_mission_behavior_capture_preserves_commands_and_links_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("digital_pilot.mission_execution.asyncio.sleep", _no_sleep)
+    config = _config()
+    geometry = VisionTimingConfig.load(
+        Path("configs/aircraft/xplane11.laminar.c172sp.steam/vision_timing.yaml")
+    )
+
+    class RecordingGateway(_AdaptiveGateway):
+        def __init__(self, manager_id: str) -> None:
+            super().__init__(manager_id)
+            self.calls: list[tuple[Any, ...]] = []
+
+        async def read_datarefs(self, datarefs: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+            self.calls.append(("read", datarefs))
+            return await super().read_datarefs(datarefs)
+
+        async def write_controls(self, permit: Any, output: Any) -> None:
+            self.calls.append(("controls", output.pitch, output.roll, output.yaw, output.throttle))
+            with behavior.transmission("continuous", "CTRL:0", self.calls[-1][1:]):
+                await super().write_controls(permit, output)
+                behavior.packet_sent()
+
+        async def write_dataref(
+            self, permit: Any, dataref: str, values: tuple[float, ...],
+        ) -> None:
+            self.calls.append(("dataref", dataref, values))
+            with behavior.transmission("discrete", dataref, values):
+                await super().write_dataref(permit, dataref, values)
+                behavior.packet_sent()
+
+        async def write_command(self, permit: Any, command: str, operation: str) -> None:
+            self.calls.append(("command", command, operation))
+            with behavior.transmission("discrete", command, None, operation):
+                await super().write_command(permit, command, operation)
+                behavior.packet_sent()
+
+    class Reader(_AdaptiveReader):
+        async def __call__(self) -> AircraftStateSnapshot:
+            snapshot = await super().__call__()
+            return snapshot.model_copy(update={"signals": {
+                **snapshot.signals,
+                "vision.ias_kt": 125.0,
+                "vision.pitch_deg": snapshot.signals["attitude.pitch_deg"],
+                "vision.heading_deg": snapshot.signals["navigation.heading_deg"],
+            }})
+
+    comparisons = []
+    for mode in ("off", "on", "failed_disk"):
+        run_dir = tmp_path / mode
+        authority = FlightControlAuthorityManager()
+        gateway = RecordingGateway(authority.manager_id)
+        reader = Reader(config, gateway)
+        behavior_recorder = behavior.capture(
+            run_dir, "paired-mission", "G12:nominal", enabled=mode != "off", sample_hz=20,
+        )
+        vision = MissionVisionRecorder(run_dir / "vision", geometry, "emma", provenance={})
+        audit = run_dir / "mission_audit.jsonl"
+        executor = FullMissionExecutor(
+            config, "G12", authority, gateway, reader, JsonlMissionAudit(audit),
+            sample_hz=20, vision_observer=vision.record,
+        )
+        reader.executor = executor
+        def unavailable_disk(recorder: behavior.BehaviorRecorder) -> None:
+            recorder.directory.mkdir(parents=True)
+            raise OSError("simulated disk failure")
+
+        if mode == "failed_disk":
+            monkeypatch.setattr(behavior.BehaviorRecorder, "_write_events", unavailable_disk)
+        with behavior_recorder as capture, vision:
+            result = await executor.run(
+                _authorization(), _scene(), fingerprint_matches=True,
+                continue_advisory_failures=True, continue_through_landing=True,
+                maximum_steps=500,
+            )
+            behavior.annotation(run_status=result.status)
+            vision.outcome = result
+        assert result.final_phase is MissionPhaseState.COMPLETE
+        records = [json.loads(row) for row in audit.read_text(encoding="utf-8").splitlines()]
+        comparisons.append((result, gateway.calls, reader.sequence, [
+            (row["event_type"], row["phase"], row["target_values"], row["actual_values"])
+            for row in records
+        ]))
+        if capture is None:
+            continue
+
+        def table(name: str) -> list[dict[str, str]]:
+            with (capture.directory / name).open(encoding="utf-8-sig", newline="") as stream:
+                return list(csv.DictReader(stream))
+
+        summary = json.loads((capture.directory / "summary.json").read_text(encoding="utf-8"))
+        if mode == "failed_disk":
+            assert summary["status"] == "incomplete"
+            assert "simulated disk failure" in summary["writer_error"]
+            continue
+        assert summary["status"] == "complete"
+        assert {row["name"] for row in table("tasks.csv")} >= {
+            "COLD_DARK", "CLIMB", "RETURN", "APPROACH", "TOUCHDOWN", "SHUTDOWN", "COMPLETE",
+        }
+        continuous = table("continuous_controls.csv")
+        assert len(continuous) == result.control_writes
+        assert all(row["sent"] == "True" and row["readback_ns"] for row in continuous)
+        discrete = table("discrete_actions.csv")
+        holds = [row for row in discrete if row["hold_begin_ns"]]
+        assert holds and any(row["hold_end_ns"] and row["readback_ns"] for row in holds)
+        cognition = table("cognition.csv")
+        judgments = [row for row in cognition if row["name"] == "vision.ias_judgment"]
+        assert any(row["decision"] == "detected" for row in judgments)
+        delivered = {
+            row["request_id"]: row for row in cognition
+            if row["name"] == "visual_observation" and row["status"] == "delivered"
+        }
+        for row in judgments:
+            prior = delivered[row["request_id"]]
+            assert prior["observed_sample_sequence"] == row["observed_sample_sequence"]
+            assert prior["end_model_ms"] == row["start_model_ms"]
+            if row["decision"]:
+                assert float(row["duration_model_ms"]) == pytest.approx(50.0)
+        decision_ids = {row["span_id"] for row in cognition if row["name"] == "mission.guidance"}
+        assert all(row["decision_id"] in decision_ids for row in continuous
+                   if row["origin"] == "digital_pilot")
+    assert comparisons[0] == comparisons[1] == comparisons[2]
 
 
 @pytest.mark.asyncio

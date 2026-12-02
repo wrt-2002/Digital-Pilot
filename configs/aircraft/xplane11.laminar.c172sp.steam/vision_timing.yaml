@@ -1,0 +1,9 @@
+# X-Plane 11.55r2 Laminar C172SP steam gauges, in aircraft authoring coordinates.
+# Eye: Cessna_172SP.acf _pe_xyz, converted from feet. Targets: OBJ8 animation pivots in meters.
+eye_m: [-0.243840004, 0.441960015, 1.0668]
+targets_m:
+  c172.airspeed_indicator: [-0.336077, 0.292446, 0.357410]  # airspeed_ga_tas.obj
+  c172.attitude_indicator: [-0.248527, 0.297255, 0.358485]  # horizon_ga_vac.obj
+  c172.heading_indicator: [-0.249314, 0.202357, 0.353920]  # dir_gyro_ga.obj
+  c172.oil_pressure_gauge: [-0.462878, 0.137437, 0.354952]  # fuel_egt_ff_oil_vac_amp.obj
+default_initial_fixation: c172.airspeed_indicator

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from digital_pilot import behavior
 from digital_pilot.ground_control import (
     ControlledXpcGateway,
     GroundControlAuthorityManager,
@@ -392,7 +393,9 @@ async def async_main(args: argparse.Namespace) -> int:
         if not authorization_path.is_file():
             raise PermissionError("G11 recovery authorization record is absent")
         authorization = GroundWriteAuthorization.model_validate(read_json(authorization_path))
-        evidence = await recover_g11_safe_state(run, authorization)
+        with behavior.capture(run, run_id, "G11:recovery", stage="G11"):
+            evidence = await recover_g11_safe_state(run, authorization)
+            behavior.annotation(run_status="PASS")
         print(json.dumps(evidence, indent=2, ensure_ascii=False))
         return 0
     session = read_json(run / "session.json")
@@ -425,14 +428,17 @@ async def async_main(args: argparse.Namespace) -> int:
         raise PermissionError("RUN_ID-bound ground-test authorization record is absent")
     authorization = GroundWriteAuthorization.model_validate(read_json(authorization_path))
     if args.execute_g9:
-        evidence = await run_g9(run, authorization)
-        write_stage_results(run, authorization, evidence)
+        stage, execute, write_results = "G9", run_g9, write_stage_results
     elif args.execute_g10:
-        evidence = await run_g10(run, authorization)
-        write_g10_results(run, authorization, evidence)
+        stage, execute, write_results = "G10", run_g10, write_g10_results
     else:
-        evidence = await run_g11(run, authorization)
-        write_g11_results(run, authorization, evidence)
+        stage, execute, write_results = "G11", run_g11, write_g11_results
+    with behavior.capture(
+        run, run_id, stage, stage=stage, fingerprint=baseline.immutable_digest, config=config,
+    ):
+        evidence = await execute(run, authorization)
+        behavior.annotation(run_status=evidence["status"])
+    write_results(run, authorization, evidence)
     print(json.dumps(evidence, indent=2, ensure_ascii=False))
     return 0
 

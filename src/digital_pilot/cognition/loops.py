@@ -3,6 +3,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
+from digital_pilot import behavior
 from digital_pilot.telemetry import TelemetryEvent, TelemetrySink
 from digital_pilot.types import (
     AircraftStateSnapshot,
@@ -35,6 +36,11 @@ class DynamicControlCognitiveLoop:
 
     def step(self, snapshot: AircraftStateSnapshot) -> FlightGuidanceCommand:
         for phase in DynamicControlPhase:
+            behavior.point(
+                "cognition", "dynamic_control.state", source="shadow_dynamic_control",
+                cognitive_phase=phase.value, status_detail="declared_phase",
+                observed_sample_sequence=snapshot.sequence,
+            )
             self.telemetry.emit(
                 TelemetryEvent(
                     run_id=self.run_id,

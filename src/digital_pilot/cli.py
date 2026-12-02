@@ -7,6 +7,7 @@ import platform
 from pathlib import Path
 from typing import Any
 
+from digital_pilot.behavior_export import export_behavior
 from digital_pilot.runtime import DigitalPilotRuntime
 from digital_pilot.settings import EnvironmentSettings
 from digital_pilot.simulator.xpc import ReadOnlyXpcGateway, XpcConnectionError
@@ -51,6 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     env = sub.add_parser("env-check", help="Inspect the local Phase-1 environment")
     env.add_argument("--probe-xpc", action="store_true", help="Perform one GETD read probe")
+    export = sub.add_parser("export-behavior", help="Regenerate behavior tables from raw events")
+    export.add_argument("--capture", type=Path, required=True)
     run = sub.add_parser("run-shadow", help="Run the Phase-1 shadow pipeline")
     run.add_argument("--source", choices=("fixture", "xpc"), default="fixture")
     run.add_argument("--output", type=Path, default=Path("output/runs"))
@@ -61,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int)
     run.add_argument("--duration-s", type=float)
     run.add_argument("--sample-hz", type=float, default=10.0)
+    run.add_argument("--vision-timing", choices=("legacy", "fixed", "emma"), default="legacy")
+    run.add_argument("--vision-initial-fixation", help="Initial cockpit object ID for timed vision")
     run.add_argument(
         "--control-model",
         choices=("legacy", "cascaded_pid", "hess", "shadow_compare"),
@@ -78,6 +83,10 @@ async def async_main(args: argparse.Namespace) -> int:
             json.dumps(await environment_check(root, args.probe_xpc), indent=2, ensure_ascii=False)
         )
         return 0
+    if args.command == "export-behavior":
+        result = export_behavior(args.capture)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     runtime = DigitalPilotRuntime(
         root,
         (root / args.output).resolve() if not args.output.is_absolute() else args.output,
@@ -93,6 +102,8 @@ async def async_main(args: argparse.Namespace) -> int:
         None,
         args.hess_pitch_gain_ratio_per_n,
         args.hess_pitch_sign,
+        vision_timing=args.vision_timing,
+        vision_initial_fixation=args.vision_initial_fixation,
     )
     try:
         manifest, workload, summary_path = await runtime.run()

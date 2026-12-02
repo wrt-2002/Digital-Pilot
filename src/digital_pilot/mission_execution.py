@@ -4,6 +4,7 @@ import asyncio
 import math
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -11,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from digital_pilot import behavior
 from digital_pilot.control.mission import HessMissionController
 from digital_pilot.flight_control import (
     PLANEPATH_OVERRIDE_DATAREF,
@@ -142,6 +144,7 @@ class FullMissionExecutor:
         *,
         sample_hz: float = 10.0,
         controller: MissionControlModel | None = None,
+        vision_observer: Callable[[AircraftStateSnapshot, MissionGuidance], None] | None = None,
     ) -> None:
         if not 2.0 <= sample_hz <= 20.0:
             raise ValueError("Full-mission sample rate must be within 2..20 Hz")
@@ -155,6 +158,7 @@ class FullMissionExecutor:
         self.audit = audit
         self.sample_period_s = 1.0 / sample_hz
         self.controller = controller or ClosedLoopMissionController(config)
+        self.vision_observer = vision_observer
         lateral = (
             self.controller.roll_channel if isinstance(self.controller, HessMissionController)
             else None
@@ -242,7 +246,8 @@ class FullMissionExecutor:
             dataref = PLANEPATH_OVERRIDE_DATAREF
             values = planepath_override_values(False)
             permit = self.authority.issue_dataref_permit(dataref, values)
-            await self.gateway.write_dataref(permit, dataref, values)
+            with behavior.span("discrete", "landing_debug.unfreeze", origin="test_setup"):
+                await self.gateway.write_dataref(permit, dataref, values)
             self.discrete_writes += 1
             # Allow one controlled physics frame to replace the frozen scene's
             # cached airspeed and wheel-load indications before the first
@@ -256,6 +261,7 @@ class FullMissionExecutor:
                 cycle_started_s = time.monotonic()
                 snapshot = await self._snapshot()
                 self._verify_snapshot(snapshot, authorization)
+                behavior.phase(self.machine.phase.value)
                 sim_time = snapshot.simulator_time_s
                 dt_s = self.sample_period_s
                 if sim_time is not None and previous_sim_time is not None:
@@ -263,13 +269,25 @@ class FullMissionExecutor:
                     if not 0.0 < dt_s <= 1.0:
                         raise RuntimeError("Simulator time did not advance continuously")
                 previous_sim_time = sim_time
-                step = self.machine.step(
-                    snapshot,
-                    self.controller,
-                    dt_s,
-                    phase_actions_verified=phase_actions_verified,
-                )
+                with behavior.span(
+                    "cognition", "mission.guidance", source="mission_state_machine",
+                    observed_sample_sequence=snapshot.sequence,
+                ) as decision:
+                    step = self.machine.step(
+                        snapshot,
+                        self.controller,
+                        dt_s,
+                        phase_actions_verified=phase_actions_verified,
+                    )
+                    behavior.annotation(
+                        rule_id=step.guidance.source_rule_id, decision=step.guidance,
+                        abort_mode=step.abort_mode, reasons=step.reasons,
+                    )
+                decision_id = decision.identifier if decision else None
+                behavior.phase(step.phase.value)
                 control_snapshot = snapshot
+                if self.vision_observer is not None:
+                    self.vision_observer(control_snapshot, step.guidance)
                 controller_trace = (
                     self.controller.last_cognitive_trace
                     if isinstance(self.controller, HessMissionController)
@@ -301,7 +319,9 @@ class FullMissionExecutor:
                 if step.entry_actions:
                     for action in step.entry_actions:
                         try:
-                            snapshot = await self._execute_action(action, snapshot, authorization)
+                            snapshot = await self._execute_action(
+                                action, snapshot, authorization, decision_id=decision_id
+                            )
                         except Exception as exc:
                             if (
                                 not continue_advisory_failures
@@ -334,6 +354,12 @@ class FullMissionExecutor:
                     return await self._abort(snapshot, step.abort_mode, step.reasons)
                 trace = controller_trace or self.cognition.evaluate(
                     control_snapshot, step.guidance
+                )
+                behavior.point(
+                    "cognition", "mission.trace_applied", source="mission_snapshot",
+                    trace_id=trace.trace_id, decision_id=decision_id,
+                    rule_id=trace.production_rule_id,
+                    observed_sample_sequence=trace.snapshot_sequence,
                 )
                 self.audit.append(
                     MissionAuditRecord(
@@ -395,17 +421,20 @@ class FullMissionExecutor:
                         authority_released=True,
                         reasons=tuple(self.deviations),
                     )
-                await self._write_control(step.control, snapshot, step.guidance)
-                if step.phase in {
-                    MissionPhaseState.TOUCHDOWN,
-                    MissionPhaseState.ROLLOUT,
-                }:
-                    brake_ratio = (
-                        self.config.targets.touchdown_brake_ratio
-                        if step.phase is MissionPhaseState.TOUCHDOWN
-                        else self.config.targets.slow_rollout_brake_ratio
-                    )
-                    await self._write_brakes(brake_ratio, snapshot)
+                with behavior.span(
+                    "continuous", "control_cycle", origin="digital_pilot", decision_id=decision_id,
+                ):
+                    await self._write_control(step.control, snapshot, step.guidance)
+                    if step.phase in {
+                        MissionPhaseState.TOUCHDOWN,
+                        MissionPhaseState.ROLLOUT,
+                    }:
+                        brake_ratio = (
+                            self.config.targets.touchdown_brake_ratio
+                            if step.phase is MissionPhaseState.TOUCHDOWN
+                            else self.config.targets.slow_rollout_brake_ratio
+                        )
+                        await self._write_brakes(brake_ratio, snapshot)
                 if self.authority.lease_remaining_s < 60.0:
                     self.authority.renew_lease(
                         authorization,
@@ -505,6 +534,7 @@ class FullMissionExecutor:
         snapshot = await self.snapshot_reader()
         if not isinstance(snapshot, AircraftStateSnapshot):
             raise TypeError("snapshot_reader returned an invalid value")
+        behavior.frame(snapshot)
         return snapshot
 
     def _verify_snapshot(
@@ -564,6 +594,8 @@ class FullMissionExecutor:
                 pulse_values = (action.target_value,)
                 pulse = self.authority.issue_dataref_permit(action.dataref, pulse_values)
                 await self.gateway.write_dataref(pulse, action.dataref, pulse_values)
+                if pulse_index == 0:
+                    behavior.point("detail", "hold_begin", timing_basis="gateway_return")
                 packets_sent += 1
                 self.discrete_writes += 1
                 if not transition_complete and elapsed_s >= action.hold_transition_delay_s:
@@ -621,6 +653,7 @@ class FullMissionExecutor:
                 for _ in range(3):
                     release = self.authority.issue_dataref_permit(action.dataref, release_values)
                     await self.gateway.write_dataref(release, action.dataref, release_values)
+                    behavior.point("detail", "hold_end", timing_basis="gateway_return")
                     packets_sent += 1
                     self.discrete_writes += 1
                     settled = await self._monitored_wait(0.05, authorization)
@@ -639,6 +672,21 @@ class FullMissionExecutor:
         action: DiscreteFlightAction,
         snapshot: AircraftStateSnapshot,
         authorization: FlightWriteAuthorization | None = None,
+        *,
+        decision_id: int | None = None,
+    ) -> AircraftStateSnapshot:
+        with behavior.span(
+            "discrete", action.semantic_action, action_id=action.action_id, origin="digital_pilot",
+            target=action.target_value, kind=action.kind, dataref=action.dataref,
+            command=action.command, rule_event_id=decision_id, planned_hold_s=action.hold_seconds,
+        ):
+            return await self._perform_action(action, snapshot, authorization)
+
+    async def _perform_action(
+        self,
+        action: DiscreteFlightAction,
+        snapshot: AircraftStateSnapshot,
+        authorization: FlightWriteAuthorization | None,
     ) -> AircraftStateSnapshot:
         packets_sent = 0
         if (
@@ -654,6 +702,8 @@ class FullMissionExecutor:
                 elapsed_s = pulse_index * action.command_repeat_interval_s
                 command_pulse = self.authority.issue_command_permit(action.command, "once")
                 await self.gateway.write_command(command_pulse, action.command, "once")
+                if pulse_index == 0:
+                    behavior.point("detail", "hold_begin", timing_basis="gateway_return")
                 packets_sent += 1
                 self.discrete_writes += 1
                 if not transition_complete and elapsed_s >= action.hold_transition_delay_s:
@@ -686,6 +736,7 @@ class FullMissionExecutor:
                     min(action.command_repeat_interval_s, action.hold_seconds - elapsed_s),
                     authorization,
                 )
+            behavior.point("detail", "hold_end", timing_basis="sequence_finished")
         elif action.kind == "command_hold" and action.command is not None:
             begin = self.authority.issue_command_permit(action.command, "begin")
             await self.gateway.write_command(begin, action.command, "begin")
@@ -735,13 +786,19 @@ class FullMissionExecutor:
             packets_sent += 1
             self.discrete_writes += 1
             if action.hold_seconds:
+                behavior.point("detail", "hold_begin", timing_basis="gateway_return")
                 await self._monitored_wait(action.hold_seconds, authorization)
+                behavior.point("detail", "hold_end", timing_basis="sequence_finished")
         elif action.kind == "verify" and action.hold_seconds:
             await self._monitored_wait(action.hold_seconds, authorization)
         readback = await self._snapshot()
         if authorization is not None:
             self._verify_snapshot(readback, authorization)
         actual = readback.signals.get(action.verification_signal)
+        behavior.point(
+            "detail", "readback", actual=actual, verification_signal=action.verification_signal,
+        )
+        behavior.annotation(sent=bool(packets_sent))
         if not isinstance(actual, int | float | bool):
             raise RuntimeError(f"Discrete action readback unavailable: {action.action_id}")
         actual_value = float(actual)
@@ -824,8 +881,35 @@ class FullMissionExecutor:
         snapshot: AircraftStateSnapshot,
         guidance: MissionGuidance | None = None,
     ) -> None:
+        scope = (
+            nullcontext() if behavior.enclosing("continuous") else
+            behavior.span("continuous", "control_release", origin="safety_cleanup")
+        )
+        with scope:
+            behavior.annotation(
+                pitch=output.pitch, roll=output.roll, yaw=output.yaw, throttle=output.throttle,
+                aircraft_state=snapshot.signals, controller=output.control_model_id,
+            )
+            if guidance is not None:
+                behavior.annotation(
+                    target_pitch_deg=guidance.target_pitch_deg,
+                    target_roll_deg=guidance.target_roll_deg,
+                    target_heading_deg=guidance.target_heading_deg,
+                    target_airspeed_kt=guidance.target_airspeed_kt,
+                    target_altitude_ft=guidance.target_altitude_ft,
+                    input_sample_sequence=snapshot.sequence,
+                )
+            await self._send_control(output, snapshot, guidance)
+
+    async def _send_control(
+        self,
+        output: ControlOutput,
+        snapshot: AircraftStateSnapshot,
+        guidance: MissionGuidance | None,
+    ) -> None:
         permit = self.authority.issue_permit(output)
         await self.gateway.write_controls(permit, output)
+        behavior.annotation(gateway_write_returned=True)
         rows = await self.gateway.read_datarefs(self.CONTROL_READBACKS)
         if len(rows) != 4 or any(not row for row in rows):
             raise RuntimeError("Flight-control readback is incomplete")
@@ -836,6 +920,10 @@ class FullMissionExecutor:
             0.0 if output.throttle is None else output.throttle,
         )
         actual = tuple(float(row[0]) for row in rows)
+        behavior.point(
+            "detail", "readback", readback_pitch=actual[0], readback_roll=actual[1],
+            readback_yaw=actual[2], readback_throttle=actual[3],
+        )
         if any(not math.isfinite(value) for value in actual):
             raise RuntimeError("Flight-control readback is non-finite")
         mismatched = any(
@@ -941,6 +1029,7 @@ class FullMissionExecutor:
     async def _write_brakes(self, ratio: float, snapshot: AircraftStateSnapshot) -> None:
         if not 0.0 <= ratio <= 1.0:
             raise ValueError("Wheel-brake ratio is outside 0..1")
+        behavior.annotation(left_brake=ratio, right_brake=ratio)
         datarefs = (
             "sim/cockpit2/controls/left_brake_ratio",
             "sim/cockpit2/controls/right_brake_ratio",
@@ -953,6 +1042,9 @@ class FullMissionExecutor:
         if len(rows) != 2 or any(not row for row in rows):
             raise RuntimeError("Wheel-brake readback is incomplete")
         actual = tuple(float(row[0]) for row in rows)
+        behavior.point(
+            "detail", "readback", readback_left_brake=actual[0], readback_right_brake=actual[1],
+        )
         if any(not math.isfinite(value) or abs(value - ratio) > 0.03 for value in actual):
             raise RuntimeError("Wheel-brake readback did not match command")
         self.audit.append(
@@ -971,6 +1063,12 @@ class FullMissionExecutor:
         )
 
     async def _pause_simulator(self, snapshot: AircraftStateSnapshot) -> None:
+        with behavior.span(
+            "discrete", "simulator.pause_for_safe_release", origin="safety_cleanup", target=True,
+        ):
+            await self._pause_and_verify(snapshot)
+
+    async def _pause_and_verify(self, snapshot: AircraftStateSnapshot) -> None:
         dataref = "sim/time/paused"
         permit = self.authority.issue_dataref_permit(dataref, (1.0,))
         await self.gateway.write_dataref(permit, dataref, (1.0,))
@@ -980,6 +1078,7 @@ class FullMissionExecutor:
             await asyncio.sleep(0.05)
             readback = await self._snapshot()
             if readback.signals.get("simulator.paused") is True:
+                behavior.point("detail", "readback", actual=True)
                 break
         else:
             raise RuntimeError("Staged-flight endpoint pause did not read back")
@@ -1006,6 +1105,8 @@ class FullMissionExecutor:
         mode: AbortMode,
         reasons: tuple[str, ...],
     ) -> FullMissionResult:
+        behavior.point("cognition", "safety.abort", source="flight_safety",
+                       decision=mode, reasons=reasons)
         try:
             self.controller.reset()
         except Exception as exc:
@@ -1037,14 +1138,18 @@ class FullMissionExecutor:
                     cleanup_errors.append(f"neutral cleanup failed: {exc}")
                 if on_ground:
                     try:
-                        dataref = "sim/cockpit2/controls/parking_brake_ratio"
-                        permit = self.authority.issue_dataref_permit(dataref, (1.0,))
-                        await self.gateway.write_dataref(permit, dataref, (1.0,))
-                        readback = await self._snapshot()
-                        brake = readback.signals.get("controls.parking_brake_ratio")
-                        if not isinstance(brake, int | float) or float(brake) < 0.95:
-                            raise RuntimeError("Abort parking-brake readback failed")
-                        self.discrete_writes += 1
+                        with behavior.span(
+                            "discrete", "parking_brake", origin="safety_cleanup", target=1.0,
+                        ):
+                            dataref = "sim/cockpit2/controls/parking_brake_ratio"
+                            permit = self.authority.issue_dataref_permit(dataref, (1.0,))
+                            await self.gateway.write_dataref(permit, dataref, (1.0,))
+                            readback = await self._snapshot()
+                            brake = readback.signals.get("controls.parking_brake_ratio")
+                            behavior.point("detail", "readback", actual=brake)
+                            if not isinstance(brake, int | float) or float(brake) < 0.95:
+                                raise RuntimeError("Abort parking-brake readback failed")
+                            self.discrete_writes += 1
                     except Exception as exc:
                         cleanup_errors.append(f"brake cleanup failed: {exc}")
                 reasons = (*reasons, *cleanup_errors)

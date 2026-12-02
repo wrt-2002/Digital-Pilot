@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import csv
 import struct
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from digital_pilot import behavior
 from digital_pilot.ground_control import (
     ControlledXpcGateway,
     GroundAuthorityState,
@@ -30,6 +32,11 @@ from digital_pilot.provenance import GroundWriteAuthorization, SceneBaseline
 from digital_pilot.types import AircraftStateSnapshot
 
 CONFIG = Path("configs/ground_tests/c172sp_steam_controlled_ground.yaml")
+
+
+def _behavior_rows(capture: behavior.BehaviorRecorder, name: str) -> list[dict[str, str]]:
+    with (capture.directory / name).open(encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream))
 
 
 def _scene(**updates: bool) -> SceneBaseline:
@@ -433,18 +440,24 @@ async def test_g9_transaction_changes_verifies_restores_and_releases(tmp_path: P
         {config.g9.semantic_action: config.g9.allowed_values},
     )
     audit_path = tmp_path / "commands.jsonl"
-    result = await G9DiscreteExecutor(
-        config.g9, authority, safety, gateway, JsonlWriteAudit(audit_path)
-    ).run(
-        _snapshot(),
-        _authorization(),
-        _scene(),
-        fingerprint_matches=True,
-    )
+    with behavior.capture(tmp_path, "test", "G9") as capture:
+        assert capture is not None
+        result = await G9DiscreteExecutor(
+            config.g9, authority, safety, gateway, JsonlWriteAudit(audit_path)
+        ).run(
+            _snapshot(),
+            _authorization(),
+            _scene(),
+            fingerprint_matches=True,
+        )
+        behavior.annotation(run_status="PASS")
     assert gateway.writes == [1.0, 1.0, 0.0]
     assert result.restored_readback == 0.0
     assert result.authority_released
     assert len(audit_path.read_text(encoding="utf-8").splitlines()) == 4
+    attempts = _behavior_rows(capture, "discrete_actions.csv")
+    assert [row["attempt"] for row in attempts] == ["1", "2", "3"]
+    assert [float(row["actual"]) for row in attempts] == gateway.writes
 
 
 @pytest.mark.asyncio
@@ -513,18 +526,26 @@ async def test_g10_executes_one_axis_at_a_time_and_returns_all_to_neutral(
         )
         return _snapshot(signals=signals)
 
-    result = await G10ContinuousExecutor(
-        config.g10,
-        authority,
-        safety,
-        gateway,
-        JsonlWriteAudit(tmp_path / "g10.jsonl"),
-        snapshot_reader,
-    ).run(_authorization(), _scene(), fingerprint_matches=True)
+    with behavior.capture(tmp_path, "test", "G10") as capture:
+        assert capture is not None
+        result = await G10ContinuousExecutor(
+            config.g10,
+            authority,
+            safety,
+            gateway,
+            JsonlWriteAudit(tmp_path / "g10.jsonl"),
+            snapshot_reader,
+        ).run(_authorization(), _scene(), fingerprint_matches=True)
+        behavior.annotation(run_status="PASS")
     assert result.writes == 12
     assert result.authority_released
     assert all(value == 0.0 for value in gateway.values.values())
     assert all(sum(value != -998.0 for value in controls) == 1 for controls in gateway.writes)
+    samples = _behavior_rows(capture, "continuous_controls.csv")
+    assert len(samples) == result.writes
+    for row in samples:
+        axis = row["name"].split(".")[1]
+        assert float(row[axis]) == float(row[f"readback_{axis}"])
 
 
 def test_g10_executor_rejects_disabled_config_and_wrong_capability(tmp_path: Path) -> None:
@@ -646,18 +667,27 @@ async def test_g11_taxi_moves_turns_stops_and_releases(
     config = GroundTestConfig.load(CONFIG)
     authority = GroundControlAuthorityManager()
     gateway = _TaxiGateway(authority.manager_id)
-    result = await G11TaxiExecutor(
-        config.g11,
-        authority,
-        gateway,
-        JsonlWriteAudit(tmp_path / "g11.jsonl"),
-        gateway.snapshot,
-    ).run(_authorization(), _scene(), fingerprint_matches=True)
+    with behavior.capture(tmp_path, "test", "G11") as capture:
+        assert capture is not None
+        result = await G11TaxiExecutor(
+            config.g11,
+            authority,
+            gateway,
+            JsonlWriteAudit(tmp_path / "g11.jsonl"),
+            gateway.snapshot,
+        ).run(_authorization(), _scene(), fingerprint_matches=True)
+        behavior.annotation(run_status="PASS")
     assert config.g11.target_distance_m is not None
     assert result.stopped and result.distance_m >= config.g11.target_distance_m
     assert result.maximum_speed_kt < 3.0
     assert result.authority_released
     assert gateway.throttle == 0.0 and gateway.brake == 1.0 and gateway.yaw == 0.0
+    phases = [row["name"] for row in _behavior_rows(capture, "tasks.csv")]
+    assert {"MOVING", "TURNING", "BRAKING", "STOPPED", "RELEASED"} <= set(phases)
+    controls = _behavior_rows(capture, "continuous_controls.csv")
+    assert any(row["name"] == "taxi.sample" for row in controls)
+    assert any(row["name"] == "control.yaw.set" and row["yaw"] == row["readback_yaw"]
+               for row in controls)
 
 
 @pytest.mark.asyncio

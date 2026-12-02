@@ -10,6 +10,7 @@ from typing import Any, Protocol
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from digital_pilot import behavior
 from digital_pilot.cognition.actions import CognitiveAction, action_from_dict
 from digital_pilot.telemetry import TelemetryEvent, TelemetrySink
 
@@ -338,7 +339,23 @@ class ProductionModule:
             causes=(match_event.event_id,),
         )
         self.telemetry.emit(select_event)
-        actions = self.executor.execute(selected) if selected else ()
+        with behavior.span(
+            "cognition", "production.rule_execution", source="shadow_production",
+            rule_id=selected.rule_id if selected else None,
+            candidates=match_event.payload["candidates"],
+        ) as rule_event:
+            actions = self.executor.execute(selected) if selected else ()
+            behavior.annotation(
+                decision=actions, status_detail="selected" if selected else "no_match"
+            )
+        action_records = [action.model_dump(mode="json") for action in actions]
+        duration_ms = self._duration_ms(selected)
+        behavior.point(
+            "cognition", "production.result", source="shadow_production",
+            rule_id=selected.rule_id if selected else None, decision=action_records,
+            nominal_duration_ms=duration_ms, status_detail="selected" if selected else "no_match",
+            rule_event_id=rule_event.identifier if rule_event else None,
+        )
         self.telemetry.emit(
             TelemetryEvent(
                 run_id=self.run_id,
@@ -346,8 +363,8 @@ class ProductionModule:
                 module="production",
                 payload={
                     "rule_id": selected.rule_id if selected else None,
-                    "actions": [action.model_dump(mode="json") for action in actions],
-                    "duration_ms": self._duration_ms(selected),
+                    "actions": action_records,
+                    "duration_ms": duration_ms,
                 },
                 causes=(select_event.event_id,),
             )

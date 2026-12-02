@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
+from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from digital_pilot import __version__
+from digital_pilot import __version__, behavior
 from digital_pilot.assessment.diagnostics import SkillDiagnosticEngine
 from digital_pilot.assessment.workload import QueueingNetworkWorkloadEstimator, WorkloadReport
 from digital_pilot.cognition.actions import (
@@ -27,7 +30,7 @@ from digital_pilot.control.factory import ControlSelection, build_control_model
 from digital_pilot.control.guidance import CognitiveTargetHold
 from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
 from digital_pilot.control.models import CascadedPidControlModel, ControlModel
-from digital_pilot.mission.sop import SopEngine
+from digital_pilot.mission.sop import ChecklistCognitivePhase, SopEngine
 from digital_pilot.motor.module import (
     ContinuousActionExecutor,
     ContinuousActionPlan,
@@ -43,6 +46,12 @@ from digital_pilot.perception.modules import (
     PerceptualSceneBuilder,
     PerceptualSubnetwork,
     VisionModule,
+)
+from digital_pilot.perception.shadow_vision import ShadowVisualAttention, ShadowVisualDelivery
+from digital_pilot.perception.timed_vision import (
+    TimedVisionModule,
+    VisionTimingConfig,
+    VisionTimingMode,
 )
 from digital_pilot.registry.manifest import ModelRunManifest
 from digital_pilot.registry.repositories import (
@@ -87,6 +96,10 @@ class DigitalPilotRuntime:
         control_model_version: str | None = None,
         hess_pitch_gain_ratio_per_n: float | None = None,
         hess_pitch_sign: float | None = None,
+        *,
+        vision_timing: VisionTimingMode = "legacy",
+        vision_initial_fixation: str | None = None,
+        record_behavior: bool = True,
     ) -> None:
         self.project_root = project_root
         self.output_root = output_root
@@ -109,9 +122,16 @@ class DigitalPilotRuntime:
         self.control_model_version = control_model_version or "1.0.0"
         self.hess_pitch_gain_ratio_per_n = hess_pitch_gain_ratio_per_n
         self.hess_pitch_sign = hess_pitch_sign
+        self.vision_timing = vision_timing
+        self.vision_initial_fixation = vision_initial_fixation
+        self.record_behavior = record_behavior
         self.motor: MotorModule | None = None
 
     async def run(self) -> tuple[ModelRunManifest, WorkloadReport, Path]:
+        with ExitStack() as stack:
+            return await self._run(stack)
+
+    async def _run(self, stack: ExitStack) -> tuple[ModelRunManifest, WorkloadReport, Path]:
         config = ProjectConfig(
             root=self.project_root,
             pilot_profile_id=self.pilot_profile_id,
@@ -122,9 +142,20 @@ class DigitalPilotRuntime:
             control_model_id=self.control_model_id,
             control_model_version=self.control_model_version,
         )
-        aircraft = AircraftRegistry().load(
-            self.project_root / "configs" / "aircraft" / config.aircraft_id
-        )
+        aircraft_root = self.project_root / "configs" / "aircraft" / config.aircraft_id
+        aircraft = AircraftRegistry().load(aircraft_root)
+        timed_vision = None
+        vision_config_material = ""
+        if self.vision_timing != "legacy":
+            if not math.isfinite(self.sample_hz) or self.sample_hz <= 0.0:
+                raise ValueError("Timed shadow vision requires a positive, finite sample rate")
+            vision_config = VisionTimingConfig.load(aircraft_root / "vision_timing.yaml")
+            timed_vision = TimedVisionModule(
+                vision_config, self.vision_timing, self.vision_initial_fixation
+            )
+            vision_config_material = (
+                f":{timed_vision.mode}:{timed_vision.fixation}:{vision_config.model_dump_json()}"
+            )
         sop = SopRepository().load(
             self.project_root / "configs" / "sops" / config.sop_id / f"{config.sop_version}.yaml"
         )
@@ -201,7 +232,7 @@ class DigitalPilotRuntime:
             configuration_hash=hashlib.sha256(
                 (
                     f"{config.configuration_hash}:{aircraft.content_hash}:"
-                    f"{control_model_config_hash}"
+                    f"{control_model_config_hash}{vision_config_material}"
                 ).encode()
             ).hexdigest(),
             run_mode=mode,
@@ -215,6 +246,12 @@ class DigitalPilotRuntime:
         manifest_path.write_text(
             json.dumps(manifest.model_dump(mode="json"), indent=2, ensure_ascii=False),
             encoding="utf-8",
+        )
+        stack.enter_context(
+            behavior.capture(
+                run_dir, manifest.run_id, "run-shadow", enabled=self.record_behavior,
+                manifest=manifest, sample_hz=self.sample_hz, vision_timing=self.vision_timing,
+            )
         )
         memory = InMemoryTelemetry()
         telemetry = CompositeTelemetry(memory, JsonlTelemetry(run_dir / "telemetry.jsonl"))
@@ -237,6 +274,7 @@ class DigitalPilotRuntime:
         monitor.observe(snapshot)
 
         def record_snapshot(observed_snapshot: AircraftStateSnapshot) -> None:
+            behavior.frame(observed_snapshot)
             conflict = conflict_detector.observe(
                 bool(
                     observed_snapshot.signals.get(
@@ -270,6 +308,7 @@ class DigitalPilotRuntime:
             )
 
         record_snapshot(snapshot)
+        behavior.phase("PREFLIGHT")
         perception = PerceptualSubnetwork(
             VisionModule(),
             AudioModule(),
@@ -279,6 +318,21 @@ class DigitalPilotRuntime:
             encoding_duration_ms=85.0 / profile.visual_encoding_speed,
         )
         scene_builder = PerceptualSceneBuilder(aircraft.perceptual_objects)
+        timed_attention = None
+        if timed_vision is not None:
+            read_visual_snapshot = (
+                partial(self._snapshot, AircraftAdapter(aircraft, gateway))
+                if gateway is not None
+                else None
+            )
+            timed_attention = ShadowVisualAttention(
+                timed_vision,
+                scene_builder,
+                telemetry,
+                manifest.run_id,
+                1.0 / self.sample_hz,
+                read_visual_snapshot,
+            )
         production = ProductionModule(
             rule_set,
             telemetry,
@@ -301,12 +355,23 @@ class DigitalPilotRuntime:
         sop_engine = SopEngine(sop)
         attended: set[str] = set()
         working_memory: dict[str, Any] = {}
+        visual_request_id: int | None = None
+        visual_delivery: ShadowVisualDelivery | None = None
         while not sop_engine.complete:
             step = sop_engine.current_step
+            phase = sop_engine.current_phase
+            behavior.subtask(step.step_id)
+            behavior.point(
+                "cognition", "checklist.state", source="shadow_production",
+                step_id=step.step_id, cognitive_phase=phase.value,
+            )
+            visual_check = (
+                timed_attention if step.step_id == "preflight.oil_pressure_check" else None
+            )
             scene = scene_builder.build(snapshot, step.checklist_text)
             context = {
                 "goal": {
-                    "phase": sop_engine.current_phase.value,
+                    "phase": phase.value,
                     "step_id": step.step_id,
                 },
                 "current_sop_step": step.model_dump(mode="python"),
@@ -314,30 +379,87 @@ class DigitalPilotRuntime:
             rule, actions = production.cycle(context)
             if rule is None:
                 raise RuntimeError(
-                    f"No production matched {step.step_id}/{sop_engine.current_phase.value}"
+                    f"No production matched {step.step_id}/{phase.value}"
                 )
             for action in actions:
                 if isinstance(action, RequestVisualAttentionAction):
                     target = self._resolve_attention_target(action.parameters, step)
-                    encoded = perception.attend(scene, target)
+                    if visual_check is not None and target == step.target_component:
+                        if phase == ChecklistCognitivePhase.ATTEND_AIRCRAFT_COMPONENT:
+                            visual_request_id = await visual_check.start(target, snapshot)
+                        else:
+                            assert visual_request_id is not None
+                            visual_delivery = await visual_check.wait_for_result(visual_request_id)
+                            if (observed := visual_delivery.observation.object) is not None:
+                                attended.add(target)
+                                working_memory["last_visual"] = observed.value
+                        continue
+                    with behavior.span(
+                        "cognition", "visual_observation", source="shadow_legacy",
+                        object_id=target, observed_sample_sequence=scene.snapshot_sequence,
+                        nominal_duration_ms=perception.encoding_duration_ms,
+                    ):
+                        encoded = perception.attend(scene, target)
+                        behavior.annotation(
+                            evidence={target: encoded.value} if encoded else None,
+                            status_detail="observed" if encoded else "target_unavailable",
+                        )
                     attended.add(target)
                     if encoded is not None:
                         working_memory["last_visual"] = encoded.value
                 elif isinstance(action, BuildImaginalRepresentationAction):
-                    working_memory["imaginal"] = {
+                    imaginal: dict[str, Any] = {
                         "step_id": step.step_id,
                         "expected": step.expected_state,
-                        "perceived": snapshot.signals.get(step.verification),
                     }
+                    causes: tuple[str, ...] = ()
+                    if (
+                        visual_check is not None
+                        and phase == ChecklistCognitivePhase.FORM_STATUS_REPRESENTATION
+                    ):
+                        assert visual_delivery is not None
+                        observation = visual_delivery.observation
+                        assert observation.request_id == visual_request_id
+                        imaginal.update(
+                            {
+                                "perceived": (
+                                    observation.object.value
+                                    if observation.object is not None
+                                    else None
+                                ),
+                                "visual_request_id": observation.request_id,
+                                "visual_sample_sequence": observation.sample_sequence,
+                                "visual_received_at_ms": visual_delivery.received_at_ms,
+                                "visual_failure": observation.failure,
+                            }
+                        )
+                        causes = (visual_delivery.event_id,)
+                    else:
+                        imaginal["perceived"] = snapshot.signals.get(step.verification)
+                    working_memory["imaginal"] = imaginal
+                    behavior.point(
+                        "cognition", "buffer.imaginal_change", source="shadow_production",
+                        rule_id=rule.rule_id, evidence={step.verification: imaginal["perceived"]},
+                        request_id=imaginal.get("visual_request_id"),
+                        observed_sample_sequence=imaginal.get(
+                            "visual_sample_sequence", snapshot.sequence
+                        ),
+                        state=imaginal,
+                    )
                     telemetry.emit(
                         TelemetryEvent(
                             run_id=manifest.run_id,
                             event_type="buffer.imaginal_change",
                             module="imaginal",
                             payload=working_memory["imaginal"],
+                            causes=causes,
                         )
                     )
                 elif isinstance(action, UpdateGoalAction):
+                    behavior.point(
+                        "cognition", "buffer.goal_change", source="shadow_production",
+                        rule_id=rule.rule_id, decision=action.parameters,
+                    )
                     telemetry.emit(
                         TelemetryEvent(
                             run_id=manifest.run_id,
@@ -349,6 +471,7 @@ class DigitalPilotRuntime:
                 elif isinstance(action, ManualActionRequest):
                     self._handle_manual_request(step, snapshot, motor, telemetry, manifest.run_id)
             sop_engine.advance_phase()
+        behavior.phase("TAKEOFF_SHADOW")
         takeoff_profile = {
             "engineering_targets": {
                 "heading_deg": self._scalar_signal(snapshot, "navigation.heading_deg"),
@@ -360,6 +483,7 @@ class DigitalPilotRuntime:
         loop = DynamicControlCognitiveLoop(telemetry, manifest.run_id, takeoff_profile)
         target_hold = CognitiveTargetHold()
         last_cognitive_update_s: float | None = None
+        guidance_event_id: int | None = None
         cognitive_update_period_s = max(0.5, 1.0 / self.sample_hz)
         control_output: ControlOutput | None = None
         online_control = self.state_source == "xpc" and self.duration_s > 0.0
@@ -385,7 +509,13 @@ class DigitalPilotRuntime:
                 last_cognitive_update_s is None
                 or current_time_s - last_cognitive_update_s >= cognitive_update_period_s
             ):
-                new_guidance = loop.step(control_snapshot)
+                with behavior.span(
+                    "cognition", "guidance.decision", source="shadow_dynamic_control",
+                    observed_sample_sequence=control_snapshot.sequence,
+                ) as guidance_event:
+                    new_guidance = loop.step(control_snapshot)
+                    behavior.annotation(rule_id=new_guidance.source_rule_id, decision=new_guidance)
+                guidance_event_id = guidance_event.identifier if guidance_event else None
                 last_cognitive_update_s = current_time_s
                 telemetry.emit(
                     TelemetryEvent(
@@ -400,11 +530,19 @@ class DigitalPilotRuntime:
                 new_guidance,
                 current_phase="TAKEOFF",
             )
-            control_output = control.compute(
-                held_guidance,
-                control_snapshot,
-                1.0 / self.sample_hz,
-            )
+            with behavior.span(
+                "continuous", "control_cycle", origin="shadow", sent=False,
+                decision_id=guidance_event_id, guidance=held_guidance,
+            ):
+                control_output = control.compute(
+                    held_guidance,
+                    control_snapshot,
+                    1.0 / self.sample_hz,
+                )
+                behavior.annotation(
+                    pitch=control_output.pitch, roll=control_output.roll, yaw=control_output.yaw,
+                    throttle=control_output.throttle, aircraft_state=control_snapshot.signals,
+                )
             self._emit_control_telemetry(telemetry, manifest.run_id, control_output)
             snapshot = control_snapshot
         assert control_output is not None
@@ -425,6 +563,7 @@ class DigitalPilotRuntime:
                     verification_signal=verification,
                 )
             )
+        behavior.phase("ASSESSMENT")
         compatibility = Compatibility(
             aircraft_ok=aircraft.package_id in sop.compatible_aircraft,
             sop_ok=sop.task in mission.phases,
@@ -437,7 +576,9 @@ class DigitalPilotRuntime:
             if authority_allowed
             else compatibility.model_copy(update={"control_model_ok": False})
         )
-        decision = SafetySupervisor().review(control_output, mode, reviewed_compatibility)
+        with behavior.span("cognition", "safety.decision", source="shadow_safety"):
+            decision = SafetySupervisor().review(control_output, mode, reviewed_compatibility)
+            behavior.annotation(decision=decision, authority_state=authority.state)
         telemetry.emit(
             TelemetryEvent(
                 run_id=manifest.run_id,
@@ -451,7 +592,12 @@ class DigitalPilotRuntime:
                 },
             )
         )
-        sa = SituationAwarenessModel().assess(scene, attended, working_memory)
+        with behavior.span(
+            "cognition", "situation_awareness", source="shadow_assessment",
+            observed_sample_sequence=scene.snapshot_sequence,
+        ):
+            sa = SituationAwarenessModel().assess(scene, attended, working_memory)
+            behavior.annotation(state=sa, attended_objects=sorted(attended))
         telemetry.emit(
             TelemetryEvent(
                 run_id=manifest.run_id,
@@ -484,6 +630,7 @@ class DigitalPilotRuntime:
                 payload=diagnostic.model_dump(mode="json"),
             )
         )
+        behavior.end_phase()
         summary_path = run_dir / "summary.json"
         summary_path.write_text(
             json.dumps(
@@ -501,6 +648,7 @@ class DigitalPilotRuntime:
             ),
             encoding="utf-8",
         )
+        behavior.annotation(run_status="PASS")
         return manifest, workload, summary_path
 
     @staticmethod
@@ -655,6 +803,13 @@ class DigitalPilotRuntime:
         actual = snapshot.signals.get(step.verification)
         expected = step.expected_state
         actions = step.action_sequence
+        decision_id = behavior.point(
+            "cognition", "checklist.manual_decision", source="shadow_production",
+            rule_id="core.preflight.decide_and_act_or_advance",
+            observed_sample_sequence=snapshot.sequence, evidence={step.verification: actual},
+            decision=("verify" if not actions else "advance" if actual == expected
+                      and len(actions) == 1 else "request_manual_action"),
+        )
         if not actions:
             telemetry.emit(
                 TelemetryEvent(
@@ -682,16 +837,21 @@ class DigitalPilotRuntime:
             return
         previous_event_id: str | None = None
         for action_index, action in enumerate(actions):
-            output = motor.execute_discrete(
-                DiscreteActionRequest(
-                    semantic_control=action.semantic_control,
-                    target_state=action.target_state,
-                    verification_signal=step.verification,
-                    reason=f"SOP state differs: actual={actual!r}, expected={expected!r}",
-                    source_rule_id="core.preflight.decide_and_act_or_advance",
-                    sop_step_id=step.step_id,
-                )
+            request = DiscreteActionRequest(
+                semantic_control=action.semantic_control,
+                target_state=action.target_state,
+                verification_signal=step.verification,
+                reason=f"SOP state differs: actual={actual!r}, expected={expected!r}",
+                source_rule_id="core.preflight.decide_and_act_or_advance",
+                sop_step_id=step.step_id,
             )
+            with behavior.span(
+                "discrete", request.semantic_control, origin="shadow", sent=False,
+                action_id=request.action_id, attempt=action_index + 1,
+                target=request.target_state, actual=actual, rule_event_id=decision_id,
+                planned_hold_s=action.hold_seconds,
+            ):
+                output = motor.execute_discrete(request)
             event = TelemetryEvent(
                 run_id=run_id,
                 event_type="cockpit_action.shadow",

@@ -5,10 +5,12 @@ import asyncio
 import json
 import subprocess
 import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from digital_pilot import behavior
 from digital_pilot.control.hess_config import (
     HessMissionControlConfig,
     HessModelManifest,
@@ -25,6 +27,9 @@ from digital_pilot.full_mission import (
 )
 from digital_pilot.mission_execution import FullMissionExecutor, JsonlMissionAudit
 from digital_pilot.mission_metrics import write_mission_metrics
+from digital_pilot.perception.mission_vision import DISPLAY_DATAREFS
+from digital_pilot.perception.mission_vision_capture import MissionVisionRecorder
+from digital_pilot.perception.timed_vision import VisionTimingConfig
 from digital_pilot.provenance import (
     FlightSceneBaseline,
     FlightWriteAuthorization,
@@ -531,7 +536,27 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
     )
     authority = FlightControlAuthorityManager()
     gateway = ControlledFlightXpcGateway(authority.manager_id)
-    live_adapter = AircraftAdapter(package, gateway)
+    vision_mode = args.mission_vision
+    recorder = None
+    if vision_mode != "off":
+        vision_path = ROOT / "configs/aircraft" / config.aircraft_id / "vision_timing.yaml"
+        recorder = MissionVisionRecorder(
+            run / f"evidence/telemetry/{stage}/vision",
+            VisionTimingConfig.load(vision_path),
+            vision_mode,
+            provenance={
+                "run_id": args.run_id, "stage": stage, "case": args.case,
+                "discovery_mode": args.discovery_mode, "sample_hz": args.sample_hz,
+                "aircraft_id": config.aircraft_id, "aircraft_package_hash": package.content_hash,
+                "aircraft_file_sha256": sha256_file(get_settings().c172sp_acf_path),
+                "mission_configuration_sha256": sha256_file(args.config),
+                "vision_configuration_sha256": sha256_file(vision_path),
+                "display_datarefs": DISPLAY_DATAREFS,
+            },
+        )
+    live_adapter = AircraftAdapter(
+        package, gateway, observation_datarefs=DISPLAY_DATAREFS if recorder is not None else None
+    )
     audit_path = run / f"evidence/telemetry/{stage}/mission_audit.jsonl"
     executor = FullMissionExecutor(
         config,
@@ -542,6 +567,7 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
         JsonlMissionAudit(audit_path),
         sample_hz=args.sample_hz,
         controller=controller,
+        vision_observer=recorder.record if recorder is not None else None,
     )
     _write_json(
         run / "session.json",
@@ -564,17 +590,30 @@ async def execute_live(args: argparse.Namespace, config: FullMissionConfig) -> i
             "prerequisites": prerequisite_reports,
         },
     )
-    result = await executor.run(
-        authorization,
-        scene,
-        fingerprint_matches=True,
-        prerequisite_g12_passed=g12_passed,
-        prerequisite_g13_passed=g13_passed,
-        continue_advisory_failures=args.discovery_mode,
-        continue_through_landing=args.continue_through_landing,
-        landing_debug=args.landing_debug,
-        resume_phase=(MissionPhaseState.BEFORE_TAKEOFF if args.resume_after_start else None),
-    )
+    with (
+        behavior.capture(
+            run, args.run_id, f"{stage}:{args.case}", stage=stage, case=args.case,
+            sample_hz=args.sample_hz, fingerprint=fingerprint.immutable_digest,
+            control_model=args.control_model, vision_timing=vision_mode,
+            mission_configuration_sha256=sha256_file(args.config),
+        ),
+        recorder if recorder is not None else nullcontext(),
+    ):
+        result = await executor.run(
+            authorization,
+            scene,
+            fingerprint_matches=True,
+            prerequisite_g12_passed=g12_passed,
+            prerequisite_g13_passed=g13_passed,
+            continue_advisory_failures=args.discovery_mode,
+            continue_through_landing=args.continue_through_landing,
+            landing_debug=args.landing_debug,
+            resume_phase=(MissionPhaseState.BEFORE_TAKEOFF if args.resume_after_start else None),
+        )
+        if recorder is not None:
+            recorder.outcome = result
+        behavior.annotation(run_status=result.status, final_phase=result.final_phase,
+                            authority_released=result.authority_released, reasons=result.reasons)
     completed = result.status in {"PASS", "COMPLETED_WITH_DEVIATIONS"}
     report_status = "DEBUG_COMPLETE" if args.landing_debug and completed else result.status
     metrics = write_mission_metrics(
@@ -655,6 +694,10 @@ def parser() -> argparse.ArgumentParser:
     value.add_argument("--case", choices=("nominal", "landing", "go-around"), default="nominal")
     value.add_argument("--seed", type=int, default=20240808)
     value.add_argument("--sample-hz", type=float, default=10.0)
+    value.add_argument(
+        "--mission-vision", choices=("off", "fixed", "emma"), default="off",
+        help="Enable passive instrument monitoring and raw visual recording",
+    )
     value.add_argument(
         "--control-model", choices=("legacy", "hess"), default="legacy"
     )

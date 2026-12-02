@@ -10,6 +10,7 @@ from uuid import uuid4
 import yaml
 from pydantic import Field, model_validator
 
+from digital_pilot import behavior
 from digital_pilot.types import (
     AircraftStateSnapshot,
     ControlOutput,
@@ -763,6 +764,21 @@ class CognitiveMissionCoordinator:
     }
 
     def evaluate(
+        self, snapshot: AircraftStateSnapshot, guidance: MissionGuidance
+    ) -> CognitiveMissionTrace:
+        with behavior.span(
+            "cognition", "mission.phase_evidence", source="mission_snapshot",
+            rule_id=guidance.source_rule_id, observed_sample_sequence=snapshot.sequence,
+        ):
+            trace = self._evaluate(snapshot, guidance)
+            behavior.annotation(
+                evidence=trace.perceptual_evidence, trace_id=trace.trace_id,
+                attended_signals=trace.attended_signals, memory_retrievals=trace.memory_retrievals,
+                workload=trace.workload, status_detail="snapshot_evidence",
+            )
+            return trace
+
+    def _evaluate(
         self, snapshot: AircraftStateSnapshot, guidance: MissionGuidance
     ) -> CognitiveMissionTrace:
         attended = self.PHASE_ATTENTION.get(

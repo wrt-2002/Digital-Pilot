@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
+from digital_pilot import behavior
 from digital_pilot.control.hess_config import HessModelManifest, HessPitchMapping
 from digital_pilot.control.lateral_state import number, on_ground
 from digital_pilot.control.mission import HessMissionController
@@ -226,15 +227,24 @@ class RollFlightExperiment:
                 + "\n"
             )
 
-    async def dref(self, name: str, values: tuple[float, ...]) -> None:
-        await self.gateway.write_dataref(
-            self.authority.issue_dataref_permit(name, values), name, values
-        )
+    async def dref(
+        self, name: str, values: tuple[float, ...], *, origin: str = "test_setup",
+    ) -> None:
+        with behavior.span("discrete", name, origin=origin, target=values):
+            await self.gateway.write_dataref(
+                self.authority.issue_dataref_permit(name, values), name, values
+            )
         self.event("dataref_write", dataref=name, values=values)
 
-    async def pause(self, paused: bool) -> None:
+    async def pause(self, paused: bool, *, origin: str = "test_setup") -> None:
+        with behavior.span("discrete", "simulator.pause", origin=origin, target=paused):
+            await self._pause_and_verify(paused)
+
+    async def _pause_and_verify(self, paused: bool) -> None:
         current = await self.adapter.read_snapshot()
+        behavior.frame(current)
         if current.signals.get("simulator.paused") is paused:
+            behavior.annotation(sent=False, actual=paused)
             return
         command = "sim/operation/pause_toggle"
         await self.gateway.write_command(
@@ -242,13 +252,17 @@ class RollFlightExperiment:
         )
         for _ in range(20):
             await asyncio.sleep(0.05)
-            if (await self.adapter.read_snapshot()).signals.get("simulator.paused") is paused:
+            readback = await self.adapter.read_snapshot()
+            behavior.frame(readback)
+            if readback.signals.get("simulator.paused") is paused:
+                behavior.point("detail", "readback", actual=paused)
                 self.event("pause_verified", paused=paused)
                 return
         raise RuntimeError("Pause command did not read back")
 
     async def setup(self) -> AircraftStateSnapshot:
         initial = await self.adapter.read_snapshot()
+        behavior.frame(initial)
         if initial.signals.get("engine.running") is not True:
             raise RuntimeError("This experiment requires the C172 engine already running")
         if initial.signals.get("automation.autopilot_engaged") is not False:
@@ -365,12 +379,29 @@ class RollFlightExperiment:
         await self.gateway.write_controls(self.authority.issue_permit(output), output)
         self.writes += 1
         row = (await self.gateway.read_datarefs(("sim/joystick/yoke_roll_ratio",)))[0]
+        if row:
+            behavior.point("detail", "readback", readback_roll=row[0])
         if not row or abs(row[0] - output.roll) > 0.03:
             raise RuntimeError("Roll control readback mismatch")
         self.previous_command = output
         return row[0]
 
     async def run(self) -> dict[str, Any]:
+        cfg = self.config
+        with behavior.capture(
+            self.directory, cfg.run_id, f"roll:{cfg.mode}", config=cfg,
+            sample_hz=1.0 / cfg.sample_period_s,
+            aircraft_package_hash=self.package.content_hash,
+            pitch_configuration_hash=self.controller.hess.configuration_hash,
+            roll_configuration_hash=(
+                self.roll_channel.configuration_hash if self.roll_channel else None
+            ),
+        ):
+            report = await self._run()
+            behavior.annotation(run_status=report["status"], reason=report.get("error"))
+            return report
+
+    async def _run(self) -> dict[str, Any]:
         cfg = self.config
         report: dict[str, Any] = {
             "run_id": cfg.run_id,
@@ -403,8 +434,10 @@ class RollFlightExperiment:
             ),
             encoding="utf-8",
         )
+        behavior.phase("setup")
         try:
             snapshot = await self.setup()
+            behavior.frame(snapshot)
             start = number(snapshot, "simulator.time_s")
             previous_time = start - cfg.sample_period_s
             wall_start = time.monotonic()
@@ -430,6 +463,7 @@ class RollFlightExperiment:
                         if abs(observed - getattr(self.previous_command, axis)) > 0.08:
                             raise RuntimeError(f"External control conflict: {axis}")
                 testing = elapsed >= cfg.settle_s
+                behavior.phase("measurement" if testing else "settle")
                 t = max(0.0, elapsed - cfg.settle_s)
                 self.controller.roll_channel = self.roll_channel if testing else None
                 bank = (
@@ -453,9 +487,21 @@ class RollFlightExperiment:
                 intent = None
                 navigation_trace = None
                 if testing and self.navigation:
-                    intent, navigation_trace = self.navigation.step(snapshot, t)
+                    with behavior.span(
+                        "cognition", "navigation.decision", source="navigation_scenario",
+                        rule_id=guidance.source_rule_id, observed_sample_sequence=snapshot.sequence,
+                    ) as decision:
+                        intent, navigation_trace = self.navigation.step(snapshot, t)
+                        behavior.annotation(decision=intent, navigation=navigation_trace)
                     if abs(navigation_trace.get("cross_track_m", 0)) > 150:
                         raise RuntimeError("Navigation cross-track exceeded 150 m")
+                    decision_id = decision.identifier if decision else None
+                else:
+                    decision_id = behavior.point(
+                        "cognition", "experiment.guidance", source="experiment_schedule",
+                        rule_id=guidance.source_rule_id, observed_sample_sequence=snapshot.sequence,
+                        decision=guidance, excitation_target_deg=bank,
+                    )
                 compute_start = time.monotonic()
                 output = self.controller.compute(guidance, snapshot, dt, lateral_intent=intent)
                 compute_s = time.monotonic() - compute_start
@@ -468,7 +514,17 @@ class RollFlightExperiment:
                 if cfg.mode == "identify" and testing:
                     output = output.model_copy(update={"roll": excitation(t, cfg)})
                 write_start = time.monotonic()
-                readback = await self.write(output)
+                with behavior.span(
+                    "continuous", "control_cycle", origin="experiment",
+                    decision_id=decision_id, aircraft_state=snapshot.signals,
+                    target_heading_deg=guidance.target_heading_deg,
+                    target_airspeed_kt=guidance.target_airspeed_kt,
+                    target_altitude_ft=guidance.target_altitude_ft,
+                    target_pitch_deg=guidance.target_pitch_deg, target_roll_deg=bank,
+                    pitch=output.pitch, roll=output.roll, yaw=output.yaw, throttle=output.throttle,
+                    controller=output.control_model_id,
+                ):
+                    readback = await self.write(output)
                 write_s = time.monotonic() - write_start
                 with self.control_path.open("a", encoding="utf-8") as stream:
                     stream.write(
@@ -511,6 +567,7 @@ class RollFlightExperiment:
                 )
                 read_start = time.monotonic()
                 snapshot = await self.adapter.read_snapshot()
+                behavior.frame(snapshot)
                 previous_timing = {
                     "compute_s": compute_s,
                     "write_readback_s": write_s,
@@ -522,32 +579,45 @@ class RollFlightExperiment:
             report["error"] = f"{type(exc).__name__}: {exc}"
             self.event("abort", error=report["error"])
         finally:
+            behavior.phase(
+                "cleanup",
+                previous_status=(
+                    "completed" if report["status"] == "COMPLETED_MEASUREMENTS" else "interrupted"
+                ),
+            )
             cleanup: list[str] = []
             if self.authority.state.value in {"ACTIVE", "ABORTING"}:
                 try:
-                    await self.pause(True)
-                    await self.gateway.write_controls(
-                        self.authority.issue_permit(
+                    await self.pause(True, origin="safety_cleanup")
+                    with behavior.span(
+                        "continuous", "control_release", origin="safety_cleanup",
+                        pitch=0, roll=0, yaw=0, throttle=0.55,
+                    ):
+                        await self.gateway.write_controls(
+                            self.authority.issue_permit(
+                                ControlOutput(
+                                    control_model_id="roll_experiment_release",
+                                    pitch=0,
+                                    roll=0,
+                                    yaw=0,
+                                    throttle=0.55,
+                                )
+                            ),
                             ControlOutput(
                                 control_model_id="roll_experiment_release",
                                 pitch=0,
                                 roll=0,
                                 yaw=0,
                                 throttle=0.55,
-                            )
-                        ),
-                        ControlOutput(
-                            control_model_id="roll_experiment_release",
-                            pitch=0,
-                            roll=0,
-                            yaw=0,
-                            throttle=0.55,
-                        ),
-                    )
+                            ),
+                        )
                 except Exception as exc:
                     cleanup.append(str(exc))
                     try:
-                        await self.dref(PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(True))
+                        await self.dref(
+                            PLANEPATH_OVERRIDE_DATAREF, planepath_override_values(True),
+                            origin="safety_cleanup",
+                        )
                     except Exception as freeze_error:
                         cleanup.append(str(freeze_error))
                 finally:

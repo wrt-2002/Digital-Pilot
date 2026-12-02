@@ -13,6 +13,7 @@ from uuid import uuid4
 import yaml
 from pydantic import ConfigDict, Field, model_validator
 
+from digital_pilot import behavior
 from digital_pilot.ground_control import (
     ControlledWriteGateway,
     GroundAuthorityState,
@@ -231,6 +232,8 @@ class G9DiscreteExecutor:
         telemetry_healthy: bool = True,
         conflict_detected: bool = False,
     ) -> G9Result:
+        behavior.frame(snapshot)
+        behavior.phase("discrete_verification")
         rows = await self.gateway.read_datarefs((self.config.dataref,))
         initial = self._single_value(rows)
         target = (
@@ -245,39 +248,20 @@ class G9DiscreteExecutor:
             max_writes=self.config.max_writes,
         )
         try:
-            changed = await self._write_and_verify(
-                snapshot,
-                authorization,
-                scene,
-                initial,
-                target,
-                fingerprint_matches,
-                telemetry_healthy,
-                conflict_detected,
-                restored=False,
-            )
-            idempotent = await self._write_and_verify(
-                snapshot,
-                authorization,
-                scene,
-                initial,
-                target,
-                fingerprint_matches,
-                telemetry_healthy,
-                conflict_detected,
-                restored=False,
-            )
-            restored = await self._write_and_verify(
-                snapshot,
-                authorization,
-                scene,
-                initial,
-                initial,
-                fingerprint_matches,
-                telemetry_healthy,
-                conflict_detected,
-                restored=True,
-            )
+            readbacks = []
+            for attempt, requested in enumerate((target, target, initial), start=1):
+                with behavior.span(
+                    "discrete", self.config.semantic_action, origin="ground_test",
+                    action_id=self.config.semantic_action, attempt=attempt, target=requested,
+                    dataref=self.config.dataref, original=initial,
+                ):
+                    readbacks.append(
+                        await self._write_and_verify(
+                            snapshot, authorization, scene, initial, requested, fingerprint_matches,
+                            telemetry_healthy, conflict_detected, restored=attempt == 3,
+                        )
+                    )
+            changed, idempotent, restored = readbacks
         except Exception:
             await self._best_effort_restore(initial)
             raise
@@ -333,6 +317,7 @@ class G9DiscreteExecutor:
         await self.gateway.write_dref(permit, self.config.dataref, (requested,))
         rows = await self.gateway.read_datarefs((self.config.dataref,))
         actual = self._single_value(rows)
+        behavior.point("detail", "readback", actual=actual)
         matched = self._close(actual, requested)
         self.audit.append(
             WriteAuditRecord(
@@ -362,12 +347,19 @@ class G9DiscreteExecutor:
         if self.authority.state is not GroundAuthorityState.ACTIVE:
             return
         try:
-            permit = self.authority.issue_permit(self.config.dataref, (initial,))
-            await self.gateway.write_dref(permit, self.config.dataref, (initial,))
-            actual = self._single_value(await self.gateway.read_datarefs((self.config.dataref,)))
-            if not self._close(actual, initial):
-                raise RuntimeError("Emergency restoration readback mismatch")
-            self.authority.release()
+            with behavior.span(
+                "discrete", self.config.semantic_action, origin="safety_cleanup",
+                target=initial, dataref=self.config.dataref,
+            ):
+                permit = self.authority.issue_permit(self.config.dataref, (initial,))
+                await self.gateway.write_dref(permit, self.config.dataref, (initial,))
+                actual = self._single_value(
+                    await self.gateway.read_datarefs((self.config.dataref,))
+                )
+                behavior.point("detail", "readback", actual=actual)
+                if not self._close(actual, initial):
+                    raise RuntimeError("Emergency restoration readback mismatch")
+                self.authority.release()
         except Exception as exc:
             self.authority.fault(f"Unable to verify restoration: {exc}")
 
@@ -471,6 +463,7 @@ class G10ContinuousExecutor:
         try:
             for name, axis in enabled:
                 active_axis = axis
+                behavior.phase(name)
                 result = await self._run_axis(name, axis, authorization, scene, fingerprint_matches)
                 results.append(result)
                 total_writes += result.writes
@@ -506,16 +499,22 @@ class G10ContinuousExecutor:
             if point.duration_s:
                 await asyncio.sleep(point.duration_s)
             snapshot = await self.snapshot_reader()
-            actual = await self._write_axis_point(
-                name,
-                axis,
-                point,
-                initial,
-                snapshot,
-                authorization,
-                scene,
-                fingerprint_matches,
-            )
+            behavior.frame(snapshot)
+            with behavior.span(
+                "continuous", f"axis.{name}", origin="ground_test",
+                axis_phase=point.phase, scheduled_hold_s=point.duration_s,
+                aircraft_state=snapshot.signals, **{name: point.value},
+            ):
+                actual = await self._write_axis_point(
+                    name,
+                    axis,
+                    point,
+                    initial,
+                    snapshot,
+                    authorization,
+                    scene,
+                    fingerprint_matches,
+                )
             readbacks.append(actual)
         assert axis.tolerance is not None
         if not math.isclose(readbacks[-1], axis.neutral, abs_tol=axis.tolerance):
@@ -574,6 +573,7 @@ class G10ContinuousExecutor:
         actual = G9DiscreteExecutor._single_value(
             await self.gateway.read_datarefs((axis.readback_dataref,))
         )
+        behavior.point("detail", "readback", **{f"readback_{name}": actual})
         assert axis.tolerance is not None
         matched = math.isclose(actual, point.value, abs_tol=axis.tolerance)
         self.audit.append(
@@ -689,7 +689,12 @@ class TaxiStateMachine:
     def transition(self, target: TaxiState) -> None:
         if target not in self._allowed[self.state]:
             raise ValueError(f"Unsafe G11 transition: {self.state} -> {target}")
+        behavior.point(
+            "cognition", "taxi.transition", source="ground_test_state_machine",
+            previous_state=self.state, decision=target,
+        )
         self.state = target
+        behavior.phase(target.value)
 
     def limits_exceeded(
         self,
@@ -759,6 +764,7 @@ class G11TaxiExecutor:
         if not scene.all_confirmed or not fingerprint_matches:
             raise PermissionError("G11 scene or session fingerprint is invalid")
         initial = await self.snapshot_reader()
+        behavior.frame(initial)
         self._assert_initial(initial, authorization)
         assert self.envelope.maximum_duration_s is not None
         self.authority.request_lease(
@@ -782,12 +788,14 @@ class G11TaxiExecutor:
             await self._set_throttle(self._required("taxi_throttle") / 2.0, initial, authorization)
             await asyncio.sleep(0.5)
             snapshot = await self.snapshot_reader()
+            behavior.frame(snapshot)
             await self._set_throttle(self._required("taxi_throttle"), snapshot, authorization)
             self.machine.transition(TaxiState.MOVING)
             started = time.monotonic()
             while True:
                 await asyncio.sleep(0.1)
                 snapshot = await self.snapshot_reader()
+                behavior.frame(snapshot)
                 distance, lateral = self._displacement(
                     start_position, self._position(snapshot), start_heading
                 )
@@ -796,6 +804,12 @@ class G11TaxiExecutor:
                 heading_error = abs(self._angle_delta(heading, start_heading))
                 sim_delta = self._sim_delta(snapshot, last_snapshot)
                 turn_rate = abs(self._angle_delta(heading, last_heading)) / sim_delta
+                behavior.point(
+                    "continuous", "taxi.sample", origin="ground_test",
+                    aircraft_state=snapshot.signals,
+                    readback_yaw=snapshot.signals.get("pilot_input.yaw"),
+                    readback_throttle=snapshot.signals.get("engine.throttle_ratio"),
+                )
                 self._assert_envelope(
                     snapshot,
                     authorization,
@@ -997,35 +1011,46 @@ class G11TaxiExecutor:
         original: float,
         authorization: GroundWriteAuthorization,
     ) -> None:
-        permit = self.authority.issue_permit(target, (value,))
-        await self.gateway.write_dref(permit, target, (value,))
-        actual = await self._read_xpc_value(readback_target)
-        matched = math.isclose(actual, value, abs_tol=0.02)
-        self._record(action, target, original, value, actual, authorization, matched)
-        if not matched:
-            raise RuntimeError(f"G11 {action} readback mismatch")
-        self._writes += 1
+        origin = "safety_cleanup" if self.machine.state is TaxiState.ABORTING else "ground_test"
+        category = "continuous" if action == "control.throttle.set" else "discrete"
+        with behavior.span(category, action, origin=origin, target=value, dataref=target):
+            permit = self.authority.issue_permit(target, (value,))
+            await self.gateway.write_dref(permit, target, (value,))
+            actual = await self._read_xpc_value(readback_target)
+            if category == "continuous":
+                behavior.annotation(throttle=value)
+                behavior.point("detail", "readback", readback_throttle=actual)
+            else:
+                behavior.point("detail", "readback", actual=actual)
+            matched = math.isclose(actual, value, abs_tol=0.02)
+            self._record(action, target, original, value, actual, authorization, matched)
+            if not matched:
+                raise RuntimeError(f"G11 {action} readback mismatch")
+            self._writes += 1
 
     async def _set_yaw(
         self, value: float, snapshot: AircraftStateSnapshot, authorization: GroundWriteAuthorization
     ) -> None:
-        controls = (-998.0, -998.0, value)
-        permit = self.authority.issue_permit("CTRL:0", controls)
-        await self.gateway.write_controls(permit, controls)
-        actual = await self._read_xpc_value("sim/joystick/yoke_heading_ratio")
-        matched = math.isclose(actual, value, abs_tol=0.02)
-        self._record(
-            "control.yaw.set",
-            "CTRL:0",
-            self._number(snapshot, "pilot_input.yaw"),
-            value,
-            actual,
-            authorization,
-            matched,
-        )
-        if not matched:
-            raise RuntimeError("G11 yaw readback mismatch")
-        self._writes += 1
+        origin = "safety_cleanup" if self.machine.state is TaxiState.ABORTING else "ground_test"
+        with behavior.span("continuous", "control.yaw.set", origin=origin, yaw=value):
+            controls = (-998.0, -998.0, value)
+            permit = self.authority.issue_permit("CTRL:0", controls)
+            await self.gateway.write_controls(permit, controls)
+            actual = await self._read_xpc_value("sim/joystick/yoke_heading_ratio")
+            behavior.point("detail", "readback", readback_yaw=actual)
+            matched = math.isclose(actual, value, abs_tol=0.02)
+            self._record(
+                "control.yaw.set",
+                "CTRL:0",
+                self._number(snapshot, "pilot_input.yaw"),
+                value,
+                actual,
+                authorization,
+                matched,
+            )
+            if not matched:
+                raise RuntimeError("G11 yaw readback mismatch")
+            self._writes += 1
 
     def _record(
         self,
@@ -1066,6 +1091,7 @@ class G11TaxiExecutor:
         while time.monotonic() <= deadline:
             await asyncio.sleep(0.1)
             latest = await self.snapshot_reader()
+            behavior.frame(latest)
             if self._number(latest, "ground.speed_mps") <= 0.05:
                 distance, _ = self._displacement(start, self._position(latest), 0.0)
                 return True, latest, distance
@@ -1078,6 +1104,7 @@ class G11TaxiExecutor:
         if self.authority.state is not GroundAuthorityState.ACTIVE:
             return
         self.machine.state = TaxiState.ABORTING
+        behavior.phase(TaxiState.ABORTING.value)
         try:
             await self._set_throttle(self._required("idle_throttle"), snapshot, authorization)
             await self._set_yaw(0.0, snapshot, authorization)
