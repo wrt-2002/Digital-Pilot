@@ -870,8 +870,17 @@ class AstExercise:
                 right_crosswind_kt = number(snapshot, "ast.wind_speed_kt") * math.sin(
                     math.radians(relative_wind)
                 )
+                track_error = (
+                    wrapped_degrees(
+                        mission.runway.true_heading_deg,
+                        number(snapshot, "navigation.track_true_deg"),
+                    )
+                    if number(snapshot, "ground.speed_mps") >= 5.0
+                    else 0.0
+                )
+                intercept = clip(0.65 * cross + 0.6 * track_error, 6.0)
                 heading_target = (
-                    heading_target - 0.8 * number(snapshot, "rates.yaw_deg_s")
+                    heading_target + intercept - 0.8 * number(snapshot, "rates.yaw_deg_s")
                 ) % 360.0
             guidance = MissionGuidance(
                 phase=phase,

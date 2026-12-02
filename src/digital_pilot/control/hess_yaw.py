@@ -252,7 +252,7 @@ class HessYawControlModel:
                 if on_ground(snapshot) and crosswind_from_right_kt != 0.0:
                     speed_fraction = min(1.0, max(0.0, number(snapshot, "ground.speed_mps") / 12.0))
                     crosswind_gain = 0.085 + 0.055 * speed_fraction
-                    crosswind_bias = crosswind_gain * crosswind_from_right_kt * (1.0 - fraction**2)
+                    crosswind_bias = crosswind_gain * crosswind_from_right_kt
                     yaw_damping = clip(0.035 * number(snapshot, "rates.yaw_deg_s"), 0.18)
                 ff = throttle_command * (bias - crosswind_bias) - yaw_damping
             else:
