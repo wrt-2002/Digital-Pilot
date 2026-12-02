@@ -219,6 +219,7 @@ def verify_start(
     snapshot: AircraftStateSnapshot,
     *,
     allow_paused: bool = False,
+    settling_reset: bool = False,
 ) -> None:
     verify_common(snapshot, allow_paused=allow_paused)
     along, cross = runway_position(mission, snapshot)
@@ -233,8 +234,15 @@ def verify_start(
         > 4.0
     ):
         raise ValueError("C172SP is not aligned with CYKF 26")
+    grounded = snapshot.signals.get("airframe.on_ground") is True
+    safe_to_settle = (
+        settling_reset
+        and snapshot.signals["simulator.paused"] is True
+        and abs(number(snapshot, "altitude.agl_ft")) <= 5.0
+        and abs(number(snapshot, "velocity.local_y_mps")) <= 0.2
+    )
     if (
-        snapshot.signals.get("airframe.on_ground") is not True
+        (not grounded and not safe_to_settle)
         or number(snapshot, "controls.parking_brake_ratio") < 0.95
         or number(snapshot, "ground.speed_mps") > 0.2
         or number(snapshot, "wing.flap_ratio") > 0.02
@@ -541,11 +549,13 @@ class AstExercise:
             await asyncio.sleep(0.25)
             try:
                 snapshot = await self.snapshot()
-                verify_start(self.mission, snapshot, allow_paused=True)
+                verify_start(self.mission, snapshot, allow_paused=True, settling_reset=True)
             except (RuntimeError, ValueError) as error:
                 last_error = str(error)
                 continue
-            await self.ensure_running()
+            # X-Plane initializes coordinates and velocity while paused. Tire loads
+            # and engine and instrument state settle after physics resumes.
+            await self.set_paused(False)
             await asyncio.sleep(2.0)
             settled = await self.snapshot()
             verify_start(self.mission, settled)
