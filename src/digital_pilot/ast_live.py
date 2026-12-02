@@ -53,10 +53,6 @@ PAUSE = "sim/time/paused"
 PAUSE_TOGGLE = "sim/operation/pause_toggle"
 RESET_FLIGHT = "sim/operation/reset_flight"
 AstOperation = Literal["reset", "reset_1B", "calibration", "1A", "1B"]
-WIND_SPEED_REFS = tuple(f"sim/weather/wind_speed_kt[{index}]" for index in range(3))
-WIND_HEADING_REFS = tuple(f"sim/weather/wind_direction_degt[{index}]" for index in range(3))
-WIND_CONTROL_REFS = {*WIND_SPEED_REFS, *WIND_HEADING_REFS}
-CROSSWIND_SHIFT_S = 0.5
 CROSSWIND_LIMIT_KT = 13.0
 BRAKE = "sim/cockpit2/controls/parking_brake_ratio"
 SERVOS = "sim/cockpit2/autopilot/servos_on"
@@ -557,25 +553,44 @@ class AstExercise:
         await self.gateway.write_controls(self.authority.issue_permit(neutral), neutral)
         self.audit({"event": "safety_neutral_sent", "controls": control_values(neutral)})
 
-    async def set_wind_layer(
-        self,
-        refs: tuple[str, ...],
-        value: float,
-    ) -> tuple[tuple[float, ...], ...]:
-        maximum = 360.0 if refs == WIND_HEADING_REFS else CROSSWIND_LIMIT_KT
-        if not refs or set(refs) - WIND_CONTROL_REFS or not 0.0 <= value < maximum:
-            raise PermissionError("Wind stimulus is outside the AST allowlist")
-        values = (value,)
-        for ref in refs:
-            permit = self.authority.issue_dataref_permit(ref, values)
-            await self.gateway.write_dataref(permit, ref, values)
-        readback = await read_finite(self.reader, refs)
-        if any(len(row) != 1 or abs(row[0] - value) > 0.1 for row in readback):
-            raise RuntimeError(f"Wind layer setting did not read back: {refs[0]}, {readback}")
-        self.audit(
-            {"event": "wind_layer_input", "refs": refs, "target": value, "readback": readback}
+    async def verify_crosswind_preset(self) -> None:
+        refs = (
+            "sim/weather/use_real_weather_bool",
+            "sim/weather/wind_speed_kt[0]",
+            "sim/weather/wind_direction_degt[0]",
+            "sim/weather/shear_speed_kt[0]",
         )
-        return readback
+        source, speed, direction, gust = await read_finite(self.reader, refs)
+        expected_true = (self.mission.runway.true_heading_deg + 90.0) % 360.0
+        if (
+            source != (0.0,)
+            or abs(speed[0] - 9.0) > 0.1
+            or abs(gust[0] - 2.0) > 0.1
+            or abs(wrapped_degrees(expected_true, direction[0])) > 5.0
+        ):
+            raise RuntimeError("1B requires a verified 9 kt right crosswind and 2 kt native gust")
+        self.audit(
+            {
+                "event": "wind_preset_verified",
+                "source": "xplane_manual_weather",
+                "base_speed_kt": speed[0],
+                "heading_true_deg": direction[0],
+                "gust_increment_kt": gust[0],
+            }
+        )
+
+    async def settle_crosswind(self) -> AircraftStateSnapshot:
+        deadline = time.monotonic() + 8.0
+        reason = "Weather did not settle at the start"
+        while time.monotonic() < deadline:
+            snapshot = await self.snapshot()
+            try:
+                self.verify_crosswind(snapshot)
+                return snapshot
+            except RuntimeError as error:
+                reason = str(error)
+            await asyncio.sleep(0.20)
+        raise RuntimeError(reason)
 
     def verify_crosswind(self, snapshot: AircraftStateSnapshot) -> None:
         expected = (self.mission.runway.magnetic_heading_deg + 90.0) % 360.0
@@ -587,6 +602,7 @@ class AstExercise:
 
     async def reset_takeoff(self, *, crosswind: bool = False) -> dict[str, Any]:
         """Restore the simulator's start on the current runway with a bounded permit."""
+        wind_limit = CROSSWIND_LIMIT_KT if crosswind else 0.5
         await self.set_paused(True)
         state = await release_snapshot(self.reader)
         if (
@@ -609,7 +625,13 @@ class AstExercise:
             await asyncio.sleep(0.25)
             try:
                 snapshot = await self.snapshot()
-                verify_start(self.mission, snapshot, allow_paused=True, settling_reset=True)
+                verify_start(
+                    self.mission,
+                    snapshot,
+                    allow_paused=True,
+                    settling_reset=True,
+                    maximum_wind_kt=wind_limit,
+                )
             except (RuntimeError, ValueError) as error:
                 last_error = str(error)
                 continue
@@ -618,20 +640,10 @@ class AstExercise:
             await self.set_paused(False)
             await asyncio.sleep(2.0)
             settled = await self.snapshot()
-            verify_start(self.mission, settled)
             if crosswind:
-                (real_weather,) = await read_finite(
-                    self.reader, ("sim/weather/use_real_weather_bool",)
-                )
-                if real_weather != (0.0,):
-                    raise RuntimeError("1B requires the manual X-Plane weather source")
-                wind_heading_true = (self.mission.runway.true_heading_deg + 90.0) % 360.0
-                await self.set_wind_layer(WIND_HEADING_REFS, wind_heading_true)
-                await self.set_wind_layer(WIND_SPEED_REFS, 9.0)
-                await asyncio.sleep(1.0)
-                settled = await self.snapshot()
-                verify_start(self.mission, settled, maximum_wind_kt=CROSSWIND_LIMIT_KT)
-                self.verify_crosswind(settled)
+                await self.verify_crosswind_preset()
+                settled = await self.settle_crosswind()
+            verify_start(self.mission, settled, maximum_wind_kt=wind_limit)
             along, cross = runway_position(self.mission, settled)
             return {
                 "runway_along_m": along,
@@ -641,8 +653,13 @@ class AstExercise:
             }
         raise RuntimeError(f"Runway start did not settle: {last_error}")
 
-    async def calibrate(self) -> dict[str, Any]:
-        await self.ensure_running()
+    async def calibrate(self, *, crosswind: bool = False) -> dict[str, Any]:
+        wind_limit = CROSSWIND_LIMIT_KT if crosswind else 0.5
+        if crosswind:
+            await self.verify_crosswind_preset()
+        await self.ensure_running(maximum_wind_kt=wind_limit)
+        if crosswind:
+            await self.settle_crosswind()
         settled: dict[tuple[str, float], tuple[float, ...]] = {}
         amplitudes = (("pitch", 0.12), ("roll", 0.12), ("yaw", 0.12), ("throttle", 0.18))
         previous_time = None
@@ -659,7 +676,7 @@ class AstExercise:
                 for index in range(ramp_steps + hold_steps):
                     await asyncio.sleep(max(0, start + SAMPLE_PERIOD_S * index - time.monotonic()))
                     snapshot = await self.snapshot()
-                    verify_common(snapshot)
+                    verify_common(snapshot, maximum_wind_kt=wind_limit)
                     sim_time = number(snapshot, "simulator.time_s")
                     if (
                         previous_time is not None
@@ -747,13 +764,13 @@ class AstExercise:
         phase_started = None
         crosswind = authorization.operation == "1B"
         wind_limit = CROSSWIND_LIMIT_KT if crosswind else 0.5
+        if crosswind:
+            await self.verify_crosswind_preset()
         await self.ensure_running(maximum_wind_kt=wind_limit)
         if crosswind:
-            self.verify_crosswind(await self.snapshot())
+            await self.settle_crosswind()
         await self.set_brake(False)
         start = time.monotonic()
-        first_clock = None
-        gust_interval = -1
         wind_observed = []
         for index in range(650):
             await asyncio.sleep(max(0, start + SAMPLE_PERIOD_S * index - time.monotonic()))
@@ -768,18 +785,6 @@ class AstExercise:
             if crosswind:
                 self.verify_crosswind(snapshot)
                 wind_observed.append(number(snapshot, "ast.wind_speed_kt"))
-                if first_clock is None:
-                    first_clock = clock
-                current_interval = int((clock - first_clock) / CROSSWIND_SHIFT_S)
-                if current_interval > gust_interval:
-                    gust_interval = current_interval
-                    # The fixed seed specifies phase for the repeatable sinusoidal stimulus.
-                    phase_seed = 20261202 % 360
-                    gust = 2.0 * math.sin(
-                        math.tau * (current_interval * CROSSWIND_SHIFT_S) / 8
-                        + math.radians(phase_seed)
-                    )
-                    await self.set_wind_layer(WIND_SPEED_REFS, 9.0 + gust)
             ground = snapshot.signals["airframe.on_ground"] is True
             agl = number(snapshot, "altitude.agl_ft")
             ias = ast_control_ias(snapshot, ground_takeoff=phase is MissionPhaseState.TAKEOFF_ROLL)

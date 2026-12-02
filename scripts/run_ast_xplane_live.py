@@ -190,7 +190,9 @@ async def run(args: argparse.Namespace) -> int:
             mission,
             initial,
             allow_paused=True,
-            maximum_wind_kt=CROSSWIND_LIMIT_KT if args.execute_1b else 0.5,
+            maximum_wind_kt=(
+                CROSSWIND_LIMIT_KT if args.execute_1b or args.calibrate_crosswind else 0.5
+            ),
         )
     start_state = await release_snapshot(reader)
     if start_state["override_planepath"] != [0] * 20:
@@ -228,7 +230,7 @@ async def run(args: argparse.Namespace) -> int:
         operation = "reset_1B"
     elif args.reset_takeoff:
         operation = "reset"
-    elif args.calibrate:
+    elif args.calibrate or args.calibrate_crosswind:
         operation = "calibration"
     elif args.execute_1b:
         operation = "1B"
@@ -275,8 +277,10 @@ async def run(args: argparse.Namespace) -> int:
                 report["measurements"] = await exercise.reset_takeoff(
                     crosswind=args.reset_crosswind
                 )
-            elif args.calibrate:
-                report["measurements"] = await exercise.calibrate()
+            elif args.calibrate or args.calibrate_crosswind:
+                report["measurements"] = await exercise.calibrate(
+                    crosswind=args.calibrate_crosswind
+                )
             else:
                 report["measurements"] = await exercise.takeoff(authorization)
             report["status"] = "PASS"
@@ -301,7 +305,7 @@ async def run(args: argparse.Namespace) -> int:
                 ),
             )
     report["audit_sha256"] = digest(audit_path)
-    if args.calibrate and report["status"] == "PASS":
+    if (args.calibrate or args.calibrate_crosswind) and report["status"] == "PASS":
         measurements = report["measurements"]
         calibration = AstCalibration(
             run_id=args.run_id,
@@ -323,6 +327,7 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--preflight", action="store_true")
     modes.add_argument("--calibrate", action="store_true")
+    modes.add_argument("--calibrate-crosswind", action="store_true")
     modes.add_argument("--reset-takeoff", action="store_true")
     modes.add_argument("--execute-1a", action="store_true")
     modes.add_argument("--execute-1b", action="store_true")
@@ -336,7 +341,7 @@ def main() -> int:
         parser.error("Expected an AST-LIVE, AST-CAL or AST-SCENE RUN_ID")
     if (args.reset_takeoff or args.reset_crosswind) and not args.run_id.startswith("AST-SCENE-"):
         parser.error("Scene setup requires an AST-SCENE RUN_ID")
-    if args.calibrate and not args.run_id.startswith("AST-CAL-"):
+    if (args.calibrate or args.calibrate_crosswind) and not args.run_id.startswith("AST-CAL-"):
         parser.error("Ground calibration requires an AST-CAL RUN_ID")
     if (args.execute_1a or args.execute_1b) and not args.run_id.startswith("AST-LIVE-"):
         parser.error("1A requires an AST-LIVE RUN_ID")
