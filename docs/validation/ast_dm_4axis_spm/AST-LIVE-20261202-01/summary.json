@@ -1,0 +1,246 @@
+{
+  "run_id": "AST-LIVE-20261202-01",
+  "git_commit_sha": "59dad039f87d643a46aaecf0563cd24a4253d0de",
+  "branch": "feature/ast-dm-4axis-spm",
+  "timestamp_utc": "2026-12-02T12:46:08.000425Z",
+  "validation_level": "xplane_ast_four_axis_controlled_1a",
+  "overall_verdict": "FAIL",
+  "abort_trigger": "Aircraft touched down after liftoff",
+  "calibration_run_id": "AST-CAL-20261202-02",
+  "environment_fingerprint": {
+    "xplane_root_path_sha256": "41002b1bebc409d36c3cbf22758130938e0cca66f25ca4998f16968e5d8d693a",
+    "xplane_version": "11.55r2",
+    "aircraft_identity": "xplane11.laminar.c172sp.steam:C172",
+    "acf_sha256": "de1123b33507f3b28dac7fe424457b6586009ce26b5ff4f4f431e07f38aac2b5",
+    "controller_sha256": "ecbb331dedef8e41c98f07884fa1a63087e7d9d786393c3c600ad8cdd2f75dcb",
+    "harness_sha256": "64c5db48c352e65569b59d8e9e5f5482c067bb48a6173973bc156301c7d866ff",
+    "xpc_host": "127.0.0.1",
+    "xpc_port": 49009,
+    "sample_hz": 9.952598752598753,
+    "max_dt_s": 0.12841796875,
+    "max_wall_dt_s": 0.131605,
+    "airport_icao": "CYKF",
+    "runway": "26",
+    "wind_kt": 0
+  },
+  "execution": {
+    "simulator_elapsed_s": 18.7890625,
+    "closed_loop_control_writes": 187,
+    "independently_verified_writes": 187,
+    "safety_neutral_writes": 1,
+    "authorized": true,
+    "calibration_fingerprint_verified": true,
+    "ap": false,
+    "scene_reset_used": false
+  },
+  "scenarios": [
+    {
+      "scenario_id": "1A",
+      "status": "aborted",
+      "aborted": true,
+      "abort_reason": "ground contact after brief liftoff",
+      "tracking_rmse": {
+        "cross_track_m": 3.2630129119055282,
+        "pitch_deg": 2.703303829524966,
+        "airspeed_kt": 37.36783673508332
+      },
+      "max_lateral_error_m": 6.106196051640929,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": 55,
+      "max_abs_sideslip_deg": 1.4445619583129883,
+      "saturation_fraction": {
+        "pitch": 0,
+        "roll": 0,
+        "yaw": 0.06417112299465241,
+        "throttle": 0.9358288770053476
+      },
+      "throttle_discrete_step_count": 0,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null,
+      "initial_climb_endpoint_agl_ft": 150,
+      "liftoff_indication_ias_kt": 60.92464828491211,
+      "peak_agl_ft": 1.9669489754074998,
+      "airborne_sample_count": 16,
+      "airborne_indication_to_recontact_s": 1.642578125,
+      "peak_vertical_speed_fpm": 59.84878921508789,
+      "phase_counts": {
+        "TAKEOFF_ROLL": 157,
+        "ROTATE": 14,
+        "INITIAL_CLIMB": 16
+      },
+      "rotation": {
+        "ias_kt": 55.216590881347656,
+        "simulator_seconds": 15.7587890625
+      },
+      "runway_distance_traveled_m": 366.25466525417875,
+      "aborted_at": {
+        "ias_kt": 66.92949676513672,
+        "agl_ft": 0.30935524407836246,
+        "groundspeed_mps": 37.6147346496582,
+        "pitch_deg": -0.11281980574131012,
+        "runway_along_m": 389.8192347734406,
+        "counted_control_writes": 187
+      },
+      "independent_axis_readback": {
+        "pitch": {
+          "command_min": -0.10385269217374156,
+          "command_max": 0.24477072612710368,
+          "readback_min": -0.10385268926620483,
+          "readback_max": 0.24477072060108185,
+          "max_abs_error": 6.39490710385715e-9,
+          "at_output_bound_fraction": 0,
+          "output_bounds": [
+            -0.3,
+            0.3
+          ]
+        },
+        "roll": {
+          "command_min": -0.03554913360909087,
+          "command_max": -0.0007223399147276726,
+          "readback_min": -0.03554913401603699,
+          "readback_max": -0.000722339900676161,
+          "max_abs_error": 1.53366044863823e-9,
+          "at_output_bound_fraction": 0,
+          "output_bounds": [
+            -0.18,
+            0.18
+          ]
+        },
+        "yaw": {
+          "command_min": -0.08252346376543954,
+          "command_max": 0.5,
+          "readback_min": -0.08252346515655518,
+          "readback_max": 0.5,
+          "max_abs_error": 1.3798775955198295e-8,
+          "at_output_bound_fraction": 0.06417112299465241,
+          "output_bounds": [
+            -0.5,
+            0.5
+          ]
+        },
+        "throttle": {
+          "command_min": 0.08000000000000002,
+          "command_max": 1,
+          "readback_min": 0.07999999821186066,
+          "readback_max": 1,
+          "max_abs_error": 2.8610229518832853e-8,
+          "at_output_bound_fraction": 0.9358288770053476,
+          "output_bounds": [
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "1B",
+      "status": "not_run",
+      "aborted": null,
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null
+    },
+    {
+      "scenario_id": "2A",
+      "status": "not_run",
+      "aborted": null,
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null
+    },
+    {
+      "scenario_id": "2B",
+      "status": "not_run",
+      "aborted": null,
+      "tracking_rmse": null,
+      "max_lateral_error_m": null,
+      "max_altitude_error_ft": null,
+      "max_airspeed_error_kt": null,
+      "max_abs_sideslip_deg": null,
+      "saturation_fraction": {
+        "pitch": null,
+        "roll": null,
+        "yaw": null,
+        "throttle": null
+      },
+      "throttle_discrete_step_count": null,
+      "go_around_trigger_altitude_agl_ft": null,
+      "go_around_state": null
+    }
+  ],
+  "baseline_comparison_status": "not_run",
+  "defect_counts": {
+    "P0": 0,
+    "P1": 1,
+    "P2": 0
+  },
+  "safe_release_verified": true,
+  "offline_pitch_handoff_replay": {
+    "source": "frozen_recorded_observations_offline_replay",
+    "raw_audit_sha256": "435c7b22c18f2f1aa84c862940b753b6ed2d26d57065cd717fd580ba69ab2149",
+    "recorded_control_reproduction_max_error": 0,
+    "measured_input_replay_frames": 187,
+    "original_minimum_airborne_pitch_command": -0.08644694431357013,
+    "candidate_minimum_airborne_pitch_command": -0.04612800846204268,
+    "verified_effect": "pitch command only; recorded observations are unaffected",
+    "simulator_writes": 0,
+    "first_airborne": {
+      "sequence": 175,
+      "time_after_airborne_s": 0,
+      "original_pitch_command": 0.1674734200663127,
+      "candidate_pitch_command": 0.1674734200663127,
+      "original_pitch_reference_deg": 7.500015068350589,
+      "candidate_pitch_reference_deg": 9.500015068350589,
+      "original_pitch_rate_feedforward": -0.9131141394944573,
+      "candidate_pitch_rate_feedforward": 0.000006879613822881075
+    }
+  },
+  "raw_artifacts": [
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-01/flight.jsonl",
+      "sha256": "435c7b22c18f2f1aa84c862940b753b6ed2d26d57065cd717fd580ba69ab2149"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-01/offline_pitch_handoff_replay.json",
+      "sha256": "9e6ac4223242499920e176c064a7515f39349cdec9dec445379791c29e07f06a"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-01/release_state.json",
+      "sha256": "e6ba30700c9b953441dfdd896b8cb4311f32737df215d49811e5576174837be8"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-01/report.json",
+      "sha256": "dfeda8b5952bd0a52150a15dc091e7703a62f93552574425fee5566477471490"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-01/session.json",
+      "sha256": "721485ab90a539889be5a98d1b342eac5c8c4e7d3235fb3efb49acfe30a960d3"
+    },
+    {
+      "path": "test-results/runs/AST-LIVE-20261202-01/verification_metrics.json",
+      "sha256": "0328c7870778b60af505f9f60c54288e811cf2f9450cce65c76a2146e46575b4"
+    }
+  ]
+}
