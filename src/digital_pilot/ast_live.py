@@ -550,12 +550,16 @@ class AstExercise:
         await self.set_paused(True)
         state = await release_snapshot(self.reader)
         if (
-            state["override_planepath"] != list(planepath_override_values(False))
+            not state["paused"]
+            or state["override_planepath"] != list(planepath_override_values(False))
             or state["autopilot"]
             or max(map(abs, state["controls"].values())) > 0.02
-            or state["parking_brake_ratio"] < 0.95
         ):
-            raise PermissionError("Scene reset requires neutral, braked and released controls")
+            raise PermissionError("Scene reset requires paused, neutral and released controls")
+        # An airborne stop releases in place without engaging wheel brakes.
+        # Engage them while paused so the restored runway start cannot roll.
+        if state["parking_brake_ratio"] < 0.95:
+            await self.set_brake(True)
         permit = self.authority.issue_command_permit(RESET_FLIGHT, "once")
         await self.gateway.write_command(permit, RESET_FLIGHT, "once")
         self.audit({"event": "command_write", "command": RESET_FLIGHT})
