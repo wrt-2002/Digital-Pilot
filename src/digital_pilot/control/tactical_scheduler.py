@@ -115,6 +115,7 @@ class TacticalSchedulerConfig(SPMContract):
     go_around_speed_kt: Positive = 75.0
     go_around_pitch_deg: float = Field(default=7.5, gt=0, le=12)
     flare_entry_agl_ft: Positive = 28.0
+    flare_speed_reduction_kt: float = Field(default=10.0, ge=0.0, le=20.0)
     energy_recovery_enter_ft: Positive = 80.0
     energy_recovery_exit_ft: Positive = 40.0
     intercept_offset_enter_m: Positive = 80.0
@@ -197,6 +198,8 @@ class TacticalModeAndAttentionScheduler:
         cross: float,
         dt_s: float,
         instability: tuple[str, ...],
+        *,
+        flare_requested: bool,
     ) -> tuple[TacticalControlMode, str]:
         cfg = self.config
         mode = TacticalControlMode
@@ -214,10 +217,7 @@ class TacticalModeAndAttentionScheduler:
         if confirmed:
             self._go_around_reason = ", ".join(confirmed)
             return mode.PROACTIVE_GO_AROUND, self._go_around_reason
-        if not ground and (
-            phase is MissionPhaseState.FLARE
-            or (phase is MissionPhaseState.APPROACH and agl <= cfg.flare_entry_agl_ft)
-        ):
+        if flare_requested:
             return mode.FLARE_DECRAB_PREVIEW, "flare_entry"
         if phase in _RECOVERY_PHASES and not ground:
             if self._mode is mode.ENERGY_RECOVERY_INTERCEPT:
@@ -298,6 +298,13 @@ class TacticalModeAndAttentionScheduler:
         pitch = finite_number(guidance.target_pitch_deg, "target pitch")
         heading = finite_number(guidance.target_heading_deg, "target heading") % 360
         agl = number(snapshot, "altitude.agl_ft")
+        flare_requested = not ground and (
+            phase is MissionPhaseState.FLARE
+            or (phase is MissionPhaseState.APPROACH and agl <= cfg.flare_entry_agl_ft)
+        )
+        if flare_requested:
+            remaining = min(1.0, max(0.0, agl / cfg.flare_entry_agl_ft))
+            speed = max(0.0, speed - cfg.flare_speed_reduction_kt * (1.0 - remaining))
         beta = number(snapshot, "aero.sideslip_deg")
         bank = number(snapshot, "attitude.roll_deg")
         vsi = number(snapshot, "vertical_speed.fpm")
@@ -332,7 +339,15 @@ class TacticalModeAndAttentionScheduler:
 
         previous = self._mode
         selected, reason = self._select_mode(
-            phase, ground, agl, ias, energy, cross, dt_s, instability
+            phase,
+            ground,
+            agl,
+            ias,
+            energy,
+            cross,
+            dt_s,
+            instability,
+            flare_requested=flare_requested,
         )
         changed = selected is not previous
         self._mode = selected

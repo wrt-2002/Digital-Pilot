@@ -363,6 +363,26 @@ def test_flare_enters_at_28_ft_and_clamps_to_the_new_pitch_range() -> None:
     assert at_gate.resolved_pitch_reference_deg == 2.5
 
 
+def test_flare_deceleration_preserves_the_eight_knot_instability_gate() -> None:
+    scheduler = TacticalModeAndAttentionScheduler(
+        TacticalSchedulerConfig(max_approach_speed_error_kt=8.0)
+    )
+    planned_decay = observation(
+        agl=11.0, **{"airspeed.indicated_kt": 55.4, "vertical_speed.fpm": -350.0}
+    )
+    for _ in range(12):
+        directive = scheduler.step(approach(), planned_decay, 0.1)
+        assert directive.mode is TacticalControlMode.FLARE_DECRAB_PREVIEW
+        assert directive.resolved_target_airspeed_kt == pytest.approx(58.9285714286)
+    actual_underspeed = observation(
+        agl=11.0, **{"airspeed.indicated_kt": 50.0, "vertical_speed.fpm": -350.0}
+    )
+    for _ in range(9):
+        assert not scheduler.step(approach(), actual_underspeed, 0.1).go_around_triggered
+    directive = scheduler.step(approach(), actual_underspeed, 0.1)
+    assert directive.go_around_triggered and directive.reason == "airspeed"
+
+
 def test_control_import_boundary() -> None:
     for path in (ROOT / "src/digital_pilot/control").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
