@@ -10,11 +10,12 @@ NumPy so the portable target dependency set remains unchanged.
 from __future__ import annotations
 
 import cmath
+import hashlib
 import math
 from collections import deque
 
 import numpy as np
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from digital_pilot.control.hess_config import HessParameters
 from digital_pilot.types import FrozenModel
@@ -84,11 +85,12 @@ class SigmaStrategy:
         self.threshold = float(threshold)
         self.beta = float(beta)
 
-    def value(self, error_rate: float) -> float:
+    def value(self, error_rate: float, *, threshold: float | None = None) -> float:
         magnitude = abs(float(error_rate))
+        threshold = self.threshold if threshold is None else threshold
         if self.mode == "hard_switch":
-            return float(magnitude > self.threshold)
-        argument = float(np.clip(self.beta * (magnitude - self.threshold), -60.0, 60.0))
+            return float(magnitude > threshold)
+        argument = float(np.clip(self.beta * (magnitude - threshold), -60.0, 60.0))
         return float(1.0 / (1.0 + math.exp(-argument)))
 
 
@@ -193,22 +195,25 @@ class NeuromuscularModel:
         if dt_s <= 0.0 or natural_frequency <= 0.0 or damping_ratio <= 0.0:
             raise ValueError("neuromuscular timestep, frequency and damping must be positive")
         self.dt_s = float(dt_s)
-        self.natural_frequency = float(natural_frequency)
         self.damping_ratio = float(damping_ratio)
-        omega = self.natural_frequency
+        self.set_frequency(float(natural_frequency))
+        self.state = np.zeros(2, dtype=float)
+        self.output = 0.0
+        self.input = 0.0
+
+    def set_frequency(self, omega: float) -> None:
+        """Re-discretize the dynamics in the same position/velocity coordinates."""
         self.denominator = np.asarray(
             [1.0, 2.0 * self.damping_ratio * omega, omega**2], dtype=float
         )
         continuous_a = np.asarray(
-            [[0.0, 1.0], [-omega**2, -2.0 * self.damping_ratio * omega]], dtype=float
+            [[0.0, 1.0], [-(omega**2), -2.0 * self.damping_ratio * omega]], dtype=float
         )
         continuous_b = np.asarray([[0.0], [omega**2]], dtype=float)
         self.a = self._matrix_exponential_2x2(continuous_a, self.dt_s)
         identity = np.eye(2, dtype=float)
         self.b = np.linalg.solve(continuous_a, (self.a - identity) @ continuous_b)
-        self.state = np.zeros(2, dtype=float)
-        self.output = 0.0
-        self.input = 0.0
+        self.natural_frequency = omega
 
     @staticmethod
     def _matrix_exponential_2x2(matrix: np.ndarray, dt_s: float) -> np.ndarray:
@@ -268,6 +273,22 @@ class HessStepResult(FrozenModel):
     pilot_output_clipped_n: float
 
 
+class HessRuntimeModulation(FrozenModel):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+
+    ke_multiplier: float = Field(default=1.0, gt=0, le=5)
+    sigma_threshold_multiplier: float = Field(default=1.0, gt=0, le=5)
+    neuromuscular_freq_multiplier: float = Field(default=1.0, gt=0, le=3)
+    remnant_multiplier: float = Field(default=1.0, ge=0, le=5)
+
+    @property
+    def configuration_hash(self) -> str:
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+
+
+_IDENTITY_MODULATION = HessRuntimeModulation()
+
+
 class HessPilotCore:
     """Causal discrete Hess central controller and local execution loop."""
 
@@ -322,6 +343,23 @@ class HessPilotCore:
         self.last_result = None
 
     def step(self, tracking_error_deg: float, dt_s: float) -> HessStepResult:
+        return self._step(tracking_error_deg, dt_s, None)
+
+    def step_modulated(
+        self,
+        tracking_error_deg: float,
+        dt_s: float,
+        modulation: HessRuntimeModulation | None = None,
+    ) -> HessStepResult:
+        if isinstance(tracking_error_deg, bool) or isinstance(dt_s, bool):
+            raise ValueError("Hess error and timestep must be numeric")
+        if modulation is None or modulation == _IDENTITY_MODULATION:
+            return self.step(tracking_error_deg, dt_s)
+        return self._step(tracking_error_deg, dt_s, modulation)
+
+    def _step(
+        self, tracking_error_deg: float, dt_s: float, modulation: HessRuntimeModulation | None
+    ) -> HessStepResult:
         if not math.isfinite(tracking_error_deg) or not math.isfinite(dt_s):
             raise ValueError("Hess error and timestep must be finite")
         if self._dt_s is None:
@@ -340,8 +378,22 @@ class HessPilotCore:
             delayed_error_rate,
             self.parameters.perceptual_error_rate_deadband_deg_s,
         )
-        sigma = self.sigma_strategy.value(perceived_error_rate)
-        error_control = self.parameters.ke * perceived_error
+        nominal_frequency = self.parameters.neuromuscular_frequency_rad_s
+        cached_frequency = self.neuromuscular.natural_frequency
+        if modulation is None:
+            if nominal_frequency != cached_frequency:
+                self.neuromuscular.set_frequency(nominal_frequency)
+            sigma = self.sigma_strategy.value(perceived_error_rate)
+            error_control = self.parameters.ke * perceived_error
+        else:
+            frequency = nominal_frequency * modulation.neuromuscular_freq_multiplier
+            if abs(frequency - cached_frequency) > 0.05:
+                self.neuromuscular.set_frequency(frequency)
+            sigma = self.sigma_strategy.value(
+                perceived_error_rate,
+                threshold=self.parameters.sigma_threshold * modulation.sigma_threshold_multiplier,
+            )
+            error_control = (self.parameters.ke * modulation.ke_multiplier) * perceived_error
         trend_control = self.parameters.kedot * perceived_error_rate
         strategy_control = (1.0 - sigma) * error_control + sigma * trend_control
         decision_output = self.parameters.yde_gain * strategy_control
@@ -353,6 +405,8 @@ class HessPilotCore:
         deterministic = self.neuromuscular.step(neuromuscular_input, dt_s)
         internal_model_output = self.internal_model.step(deterministic, dt_s)
         remnant = self.remnant.step(dt_s)
+        if modulation is not None:
+            remnant *= modulation.remnant_multiplier
         unconstrained_total = float(deterministic + remnant)
         total = float(
             np.clip(

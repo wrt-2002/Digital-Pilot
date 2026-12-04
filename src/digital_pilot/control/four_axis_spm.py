@@ -15,6 +15,7 @@ from digital_pilot.control.energy_inceptor import (
     ThrottleRegime,
 )
 from digital_pilot.control.hess_config import HessParameters, HessPitchMapping
+from digital_pilot.control.hess_core import HessRuntimeModulation
 from digital_pilot.control.hess_yaw import (
     BoundedInceptor,
     HessYawConfig,
@@ -33,6 +34,7 @@ from digital_pilot.control.perceptual_gate import (
     SPMContract,
 )
 from digital_pilot.control.roll_config import HessRollManifest, LateralIntent
+from digital_pilot.control.tactical_scheduler import TacticalControlMode, TacticalScheduleDirective
 from digital_pilot.full_mission import MissionGuidance, MissionPhaseState
 from digital_pilot.types import AircraftStateSnapshot, ControlOutput
 
@@ -46,6 +48,8 @@ class FourAxisScheduleOverride(SPMContract):
     urgency: float | None = Field(default=None, ge=0, le=1)
     resolved_pitch_reference_deg: float | None = None
     crosswind_from_right_kt: float = Field(default=0.0, ge=-15, le=15)
+    modulation: HessRuntimeModulation | None = None
+    bypass_internal_flare_preview: bool = False
 
 
 class FourAxisSPMConfig(SPMContract):
@@ -150,8 +154,16 @@ class FourAxisPilotController:
         self._pitch_reference: float | None = None
         self._rotation_at_liftoff_deg = 0.0
         self._initial_climb_highest_agl_ft = 0.0
+        self._channel_uncertainties: dict[ChannelName, float] = {}
 
-    def _nominal_lateral(self, guidance: MissionGuidance, ground: bool) -> LateralIntent:
+    @property
+    def channel_uncertainties(self) -> dict[ChannelName, float]:
+        """Uncertainty from the last delivered samples, for the next tactical update."""
+        return self._channel_uncertainties.copy()
+
+    def _nominal_lateral(
+        self, guidance: MissionGuidance, ground: bool, target_heading: float
+    ) -> LateralIntent:
         mode = self.config.roll_manifest.guidance.mode
         if ground or mode == "wings_level":
             return LateralIntent(mode="wings_level")
@@ -159,7 +171,7 @@ class FourAxisPilotController:
             return LateralIntent(mode="bank_hold", bank_deg=guidance.target_roll_deg)
         if mode == "path_follow":
             raise ValueError("Path following requires a lateral_intent with a route leg")
-        return LateralIntent(mode="heading_hold", heading_magnetic_deg=guidance.target_heading_deg)
+        return LateralIntent(mode="heading_hold", heading_magnetic_deg=target_heading)
 
     def _pitch_preview(
         self,
@@ -169,6 +181,8 @@ class FourAxisPilotController:
         ground: bool,
         agl: float,
         ias: float,
+        *,
+        resolved_flare: bool = False,
     ) -> dict[str, float]:
         cfg = self.config
         turn = (
@@ -177,7 +191,10 @@ class FourAxisPilotController:
             else cfg.turn_lift_gain_deg_per_g * (1 / math.cos(math.radians(bank.reference_deg)) - 1)
         )
         flare = rotation = 0.0
-        if not ground and phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE):
+        if resolved_flare:
+            base = min(7.5, max(2.0, base))
+            turn = 0.0
+        elif not ground and phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE):
             height_fraction = min(1.0, max(0.0, agl / cfg.flare_reference_agl_ft))
             # Nominal flare pitch is K(1-h/h0). Predict h over a lookahead which
             # grows from zero at flare entry, using the exponential flare height law.
@@ -213,7 +230,7 @@ class FourAxisPilotController:
         dt_s: float,
         *,
         lateral_intent: LateralIntent | None = None,
-        schedule: FourAxisScheduleOverride | None = None,
+        schedule: FourAxisScheduleOverride | TacticalScheduleDirective | None = None,
     ) -> ControlOutput:
         try:
             return self._step(
@@ -230,7 +247,7 @@ class FourAxisPilotController:
         snapshot: AircraftStateSnapshot,
         dt_s: float,
         intent: LateralIntent | None,
-        schedule: FourAxisScheduleOverride,
+        schedule: FourAxisScheduleOverride | TacticalScheduleDirective,
     ) -> ControlOutput:
         cfg, roll_cfg = self.config, self.config.roll_manifest
         gap = min(
@@ -243,6 +260,22 @@ class FourAxisPilotController:
         ground = on_ground(observation)
         agl = number(observation, "altitude.agl_ft")
         raw_ias = number(observation, IAS)
+        phase = guidance.phase
+        target_heading = guidance.target_heading_deg
+        target_speed = guidance.target_airspeed_kt
+        target_altitude = guidance.target_altitude_ft
+        tactical = schedule if isinstance(schedule, TacticalScheduleDirective) else None
+        if tactical is not None:
+            if tactical.mode is TacticalControlMode.FLARE_DECRAB_PREVIEW:
+                phase = MissionPhaseState.FLARE
+            elif tactical.mode is TacticalControlMode.PROACTIVE_GO_AROUND:
+                phase, target_altitude = MissionPhaseState.GO_AROUND, None
+            target_heading = tactical.resolved_target_heading_deg
+            target_speed = tactical.resolved_target_airspeed_kt
+            if tactical.resolved_bank_reference_deg is not None:
+                intent = LateralIntent(
+                    mode="bank_hold", bank_deg=tactical.resolved_bank_reference_deg
+                )
         ias = ast_control_ias(
             observation,
             ground_takeoff=guidance.phase is MissionPhaseState.TAKEOFF_ROLL,
@@ -260,26 +293,32 @@ class FourAxisPilotController:
         decrab = schedule.decrab_active or False
         urgency = schedule.urgency or 0.0
         raw_yaw = self._yaw.raw_tracking_error(
-            snapshot, target_heading_deg=guidance.target_heading_deg, decrab_active=decrab
+            snapshot, target_heading_deg=target_heading, decrab_active=decrab
         )
         previous_bank = self._lateral.reference
         bank = self._lateral.step(
-            intent or self._nominal_lateral(guidance, ground),
+            intent or self._nominal_lateral(guidance, ground, target_heading),
             snapshot,
             dt_s,
-            approach=guidance.phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE),
+            approach=phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE),
         )
         bank_rate = (
             bank.reference_deg - (actual_bank if previous_bank is None else previous_bank)
         ) / dt_s
         base = schedule.resolved_pitch_reference_deg
         preview = self._pitch_preview(
-            guidance.phase,
+            phase,
             guidance.target_pitch_deg if base is None else base,
             bank,
             ground,
             agl,
             ias,
+            resolved_flare=base is not None
+            and (
+                phase is MissionPhaseState.FLARE
+                or isinstance(schedule, FourAxisScheduleOverride)
+                and schedule.bypass_internal_flare_preview
+            ),
         )
         reference = preview["reference_deg"]
         pitch_rate = (
@@ -291,7 +330,7 @@ class FourAxisPilotController:
             - self._energy.trim_relief_deg,
             "roll": bank.reference_deg - actual_bank,
             "yaw": raw_yaw,
-            "airspeed": guidance.target_airspeed_kt - ias,
+            "airspeed": target_speed - ias,
         }
         behavior.frame(observation)
         samples = self._gate.step(
@@ -305,7 +344,11 @@ class FourAxisPilotController:
             dt_s,
             scan_interval_overrides_s=schedule.scan_intervals_s,
         )
-        pitch_force, pitch_trace = self._pitch.step(samples["pitch"].perceived_error, dt_s)
+        self._channel_uncertainties = {key: sample.uncertainty for key, sample in samples.items()}
+        modulation = schedule.modulation
+        pitch_force, pitch_trace = self._pitch.step(
+            samples["pitch"].perceived_error, dt_s, modulation
+        )
         pitch_map = cfg.pitch_mapping
         assert pitch_map.pitch_sign is not None and pitch_map.pitch_gain_ratio_per_n is not None
         q_scale = 1.0
@@ -331,7 +374,7 @@ class FourAxisPilotController:
             ),
             dt_s,
         )
-        roll_force, roll_trace = self._roll.step(samples["roll"].perceived_error, dt_s)
+        roll_force, roll_trace = self._roll.step(samples["roll"].perceived_error, dt_s, modulation)
         roll_map = roll_cfg.mapping
         assert roll_map.gain_ratio_per_n is not None and roll_map.sign is not None
         roll_ff = (
@@ -353,17 +396,22 @@ class FourAxisPilotController:
             dt_s,
         )
         regime = schedule.throttle_regime or _NOMINAL_POWER.get(
-            guidance.phase,
+            phase,
             "GROUND_IDLE" if ground else "CRUISE",
         )
         energy = self._energy.step(
             snapshot,
             dt_s,
-            target_airspeed_kt=guidance.target_airspeed_kt,
-            target_altitude_ft=guidance.target_altitude_ft,
+            target_airspeed_kt=target_speed,
+            target_altitude_ft=target_altitude,
             pitch_force_n=pitch_force,
             regime=regime,
             perceived_airspeed_error_kt=samples["airspeed"].perceived_error,
+            start_energy_recovery=(
+                tactical is not None
+                and tactical.mode is TacticalControlMode.ENERGY_RECOVERY_INTERCEPT
+                and tactical.mode_changed
+            ),
         )
         yaw, yaw_trace = self._yaw.step(
             samples["yaw"].perceived_error,
@@ -374,6 +422,7 @@ class FourAxisPilotController:
             decrab_active=decrab,
             urgency=urgency,
             crosswind_from_right_kt=schedule.crosswind_from_right_kt,
+            modulation=modulation,
         )
         pitch_trace.update(preview, rate_feedforward=pitch_ff, dynamic_pressure_scale=q_scale)
         roll_trace.update(
@@ -392,6 +441,14 @@ class FourAxisPilotController:
                 "source": "c172sp_ground_gauge_floor" if ias != raw_ias else "pilot_ias",
             },
             "urgency": urgency,
+            "tactical_mode": tactical.mode.value if tactical is not None else None,
+            "tactical_reason": tactical.reason if tactical is not None else None,
+            "go_around_triggered": tactical.go_around_triggered if tactical is not None else False,
+            "recommended_flap_ratio": (
+                tactical.recommended_flap_ratio if tactical is not None else None
+            ),
+            "modulation": modulation.model_dump() if modulation is not None else None,
+            "scan_intervals_s": schedule.scan_intervals_s,
             "perception": {k: s.model_dump() for k, s in samples.items()},
             "pitch": pitch_trace,
             "roll": roll_trace,

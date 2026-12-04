@@ -22,7 +22,10 @@ ThrottleRegime = Literal[
     "DESCENT",
     "APPROACH",
     "ENERGY_RECOVERY",
+    "STEPPED_ENERGY",
 ]
+
+IAS_KINETIC_HEAD_FT_PER_KT_SQUARED = 0.514444**2 / (2 * 9.80665 * 0.3048)
 
 
 class PulsedEnergyInceptorConfig(SPMContract):
@@ -77,6 +80,7 @@ class PulsedThrottleTrimController:
     def reset(self) -> None:
         self._throttle: float | None = None
         self._procedural = False
+        self._has_pulsed = False
         self._held = self._since_step = self._initial_lever = 0.0
         self.predicted_airspeed_change_kt = 0.0
         self._force = self._trim_ratio = self._trim_dwell = 0.0
@@ -92,6 +96,7 @@ class PulsedThrottleTrimController:
         energy: float,
         speed_error: float,
         dt_s: float,
+        start_energy_recovery: bool,
     ) -> float:
         cfg = self.config
         if regime in ("TAKEOFF_FULL_POWER", "GO_AROUND_FULL_POWER", "FLARE_IDLE", "GROUND_IDLE"):
@@ -105,6 +110,8 @@ class PulsedThrottleTrimController:
             self._procedural = False
         self._held = max(cfg.minimum_throttle, min(cfg.maximum_throttle, self._held))
         self._since_step += dt_s
+        if start_energy_recovery and not self._has_pulsed:
+            self._since_step = max(self._since_step, cfg.refractory_s)
         if self._since_step + 1e-12 < cfg.refractory_s or (
             abs(energy) < cfg.energy_trigger_ft and abs(speed_error) < cfg.airspeed_trigger_kt
         ):
@@ -125,6 +132,7 @@ class PulsedThrottleTrimController:
         if applied:
             self._held = target
             self._since_step = 0.0
+            self._has_pulsed = True
         return applied
 
     def _trim(self, force: float, dt_s: float, eligible: bool) -> float:
@@ -164,6 +172,7 @@ class PulsedThrottleTrimController:
         pitch_force_n: float,
         regime: ThrottleRegime,
         perceived_airspeed_error_kt: float | None = None,
+        start_energy_recovery: bool = False,
     ) -> EnergyInceptorResult:
         cfg = self.config
         if finite_number(dt_s, "dt_s") <= 0 or regime not in get_args(ThrottleRegime):
@@ -187,7 +196,7 @@ class PulsedThrottleTrimController:
             else (finite_number(perceived_airspeed_error_kt, "perceived_airspeed_error_kt"))
         )
         # Specific kinetic energy head in equivalent feet, with IAS in knots.
-        coefficient = 0.514444**2 / (2 * 9.80665 * 0.3048)
+        coefficient = IAS_KINETIC_HEAD_FT_PER_KT_SQUARED
         kinetic = coefficient * (target - actual) * (target + actual)
         perceived_ias = max(0.0, target - speed_error)
         perceived_energy = dh + coefficient * (target - perceived_ias) * (target + perceived_ias)
@@ -200,7 +209,9 @@ class PulsedThrottleTrimController:
             if not 0 <= lever <= 1:
                 raise ValueError("Initial throttle readback is outside 0..1")
             self._initial_lever = self._held = self._throttle = lever
-        pulse = self._move_target(regime, perceived_energy, speed_error, dt_s)
+        pulse = self._move_target(
+            regime, perceived_energy, speed_error, dt_s, start_energy_recovery
+        )
         travel = cfg.lever_slewing_rate_per_s * dt_s
         distance = self._held - self._throttle
         if abs(distance) <= travel + 1e-15:

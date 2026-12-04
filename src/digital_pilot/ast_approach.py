@@ -19,10 +19,14 @@ from digital_pilot.ast_live import (
     runway_position,
     verify_common,
 )
-from digital_pilot.control.four_axis_spm import FourAxisPilotController, FourAxisScheduleOverride
+from digital_pilot.control.four_axis_spm import FourAxisPilotController
 from digital_pilot.control.lateral_guidance import clip
 from digital_pilot.control.lateral_state import number, wrapped_degrees
-from digital_pilot.control.roll_config import LateralIntent
+from digital_pilot.control.tactical_scheduler import (
+    TacticalControlMode,
+    TacticalModeAndAttentionScheduler,
+    TacticalSchedulerConfig,
+)
 from digital_pilot.flight_control import (
     PLANEPATH_OVERRIDE_DATAREF,
     FlightControlIntent,
@@ -112,9 +116,8 @@ def approach_commands(
     )
     nominal_sink = -number(snapshot, "ground.speed_mps") * 196.8504 * math.tan(math.radians(3))
     target_sink = nominal_sink + clip(altitude_error * 1.20, 240.0)
-    speed_error = number(snapshot, "airspeed.indicated_kt") - 65.0
     vertical_error = target_sink - number(snapshot, "vertical_speed.fpm")
-    pitch = clip(1.0 + 0.008 * vertical_error + 0.12 * speed_error, 7.0)
+    pitch = clip(1.0 + 0.008 * vertical_error, 7.0)
     runway_rad = math.radians(mission.runway.true_heading_deg)
     left_velocity = -number(snapshot, "velocity.local_x_mps") * math.cos(runway_rad) - number(
         snapshot, "velocity.local_z_mps"
@@ -246,6 +249,18 @@ async def run_approach(
 ) -> dict[str, Any]:
     mission = exercise.mission
     controller = FourAxisPilotController(exercise.config)
+    scheduler = TacticalModeAndAttentionScheduler(
+        TacticalSchedulerConfig(
+            go_around_gate_agl_ft=350.0,
+            instability_confirm_s=mission.targets.approach_instability_hold_s,
+            max_approach_cross_track_m=mission.targets.maximum_approach_cross_track_m,
+            max_approach_sink_fpm=550.0,
+        ),
+        mission.runway,
+    )
+    nominal_crosswind_kt = scenario.wind_speed_kt * math.sin(
+        math.radians(scenario.wind_direction_relative_deg)
+    )
     envelope = approved_envelope(exercise.config)
     before = await exercise.snapshot()
     verify_approach_start(mission, scenario, before)
@@ -266,7 +281,6 @@ async def run_approach(
     previous_time = None
     climb_trigger_agl = None
     stable_duration = 0.0
-    unstable_duration = 0.0
     max_cross = 0.0
     max_beta = 0.0
     previous_airborne_sink = None
@@ -319,45 +333,42 @@ async def run_approach(
                 f"Approach envelope exceeded: beta={beta:.2f}, IAS={ias:.2f}, cross={cross:.2f}"
             )
         pitch, bank, altitude_error = approach_commands(mission, snapshot, along, cross)
+        guidance = MissionGuidance(
+            phase=MissionPhaseState.APPROACH,
+            target_heading_deg=mission.runway.magnetic_heading_deg,
+            target_airspeed_kt=65.0,
+            target_altitude_ft=mission.runway.elevation_ft + approach_path_agl_ft(along),
+            target_pitch_deg=pitch,
+            target_roll_deg=bank,
+            target_throttle=scenario.initial_throttle,
+            source_rule_id=f"ast_{scenario.scenario_id}_approach",
+        )
+        schedule = scheduler.step(
+            guidance,
+            snapshot,
+            dt,
+            channel_uncertainties=controller.channel_uncertainties,
+            crosswind_from_right_kt=nominal_crosswind_kt,
+        )
         phase = MissionPhaseState.APPROACH
-        schedule = FourAxisScheduleOverride(
-            throttle_regime=(
-                "ENERGY_RECOVERY"
-                if scenario.scenario_id == "2A" and (altitude_error < -50 or ias > 72)
-                else "APPROACH"
+        if schedule.go_around_triggered:
+            climb_trigger_agl = agl
+            exercise.audit(
+                {
+                    "event": "go_around_triggered",
+                    "trigger_agl_ft": agl,
+                    "reason": schedule.reason,
+                    "ias_kt": ias,
+                    "sink_fpm": -climb,
+                    "headwind_kt": headwind_kt,
+                    "cross_track_m": cross,
+                    "recommended_flap_ratio": schedule.recommended_flap_ratio,
+                }
             )
-        )
-        unstable = agl <= 350 and (
-            abs(cross) > mission.targets.maximum_approach_cross_track_m
-            or climb < -550
-            or abs(ias - 65.0) > 10.0
-            or (headwind_kt <= -4.0 and (ias < 60.0 or climb < -475))
-        )
-        unstable_duration = unstable_duration + dt if unstable else 0.0
-        if (
-            climb_trigger_agl is None
-            and unstable_duration >= mission.targets.approach_instability_hold_s
-        ):
-            if scenario.scenario_id == "2B_LANDING":
-                raise RuntimeError("Recoverable gust approach became unstable below 350 ft AGL")
-            if scenario.scenario_id == "2B":
-                climb_trigger_agl = agl
-                exercise.audit(
-                    {
-                        "event": "go_around_triggered",
-                        "trigger_agl_ft": agl,
-                        "reason": "measured low-altitude approach instability",
-                        "instability_duration_s": unstable_duration,
-                        "ias_kt": ias,
-                        "sink_fpm": -climb,
-                        "headwind_kt": headwind_kt,
-                        "cross_track_m": cross,
-                    }
-                )
+            if scenario.scenario_id != "2B":
+                raise RuntimeError(f"Approach required a go-around: {schedule.reason}")
         if climb_trigger_agl is not None:
             phase = MissionPhaseState.GO_AROUND
-            pitch = max(5.0, min(10.0, 7.5 + 0.15 * (ias - 75)))
-            schedule = FourAxisScheduleOverride(throttle_regime="GO_AROUND_FULL_POWER")
             if agl > climb_trigger_agl + 150 and climb > 250 and ias >= 60:
                 return {
                     "go_around_trigger_agl_ft": climb_trigger_agl,
@@ -369,15 +380,11 @@ async def run_approach(
                 }
         elif scenario.scenario_id == "2B" and agl < 100:
             raise RuntimeError("The gust-boundary approach never triggered a measured go-around")
-        elif scenario.scenario_id == "2B_LANDING" and agl <= 22 and -200 <= along <= 650:
+        elif schedule.mode is TacticalControlMode.FLARE_DECRAB_PREVIEW:
+            if scenario.scenario_id != "2B_LANDING" or not -200 <= along <= 650:
+                raise RuntimeError("Flare requested outside the landing corridor")
             phase = MissionPhaseState.FLARE
             flare_started = True
-            pitch = max(2.0, min(7.5, 3.5 + 0.011 * (-150.0 - climb)))
-            schedule = FourAxisScheduleOverride(
-                throttle_regime="FLARE_IDLE",
-                decrab_active=True,
-                crosswind_from_right_kt=crosswind_from_right_kt,
-            )
         if scenario.scenario_id == "2A":
             stable = abs(cross) <= 12 and abs(ias - 65.0) <= 6 and abs(altitude_error) <= 55
             stable_duration = stable_duration + dt if stable else 0.0
@@ -394,28 +401,7 @@ async def run_approach(
                 }
             if agl < 150:
                 raise RuntimeError("High-energy approach did not re-intercept above 150 ft AGL")
-        target_speed = 75.0 if phase is MissionPhaseState.GO_AROUND else 65.0
-        guidance = MissionGuidance(
-            phase=phase,
-            target_heading_deg=mission.runway.magnetic_heading_deg,
-            target_airspeed_kt=target_speed,
-            target_altitude_ft=(
-                None
-                if phase is MissionPhaseState.GO_AROUND
-                else mission.runway.elevation_ft + approach_path_agl_ft(along)
-            ),
-            target_pitch_deg=pitch,
-            target_roll_deg=bank,
-            target_throttle=scenario.initial_throttle,
-            source_rule_id=f"ast_{scenario.scenario_id}_approach",
-        )
-        output = controller.step(
-            guidance,
-            snapshot,
-            dt,
-            lateral_intent=LateralIntent(mode="bank_hold", bank_deg=bank),
-            schedule=schedule,
-        )
+        output = controller.step(guidance, snapshot, dt, schedule=schedule)
         pulses += abs(output.metadata["dm_4axis_spm"]["energy"]["throttle_step_delta"]) > 1e-12
         decision = envelope.review(
             FlightControlIntent(

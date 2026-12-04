@@ -8,7 +8,7 @@ from typing import Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from digital_pilot.control.hess_config import HessParameters
-from digital_pilot.control.hess_core import HessPilotCore
+from digital_pilot.control.hess_core import HessPilotCore, HessRuntimeModulation
 from digital_pilot.control.lateral_guidance import clip
 from digital_pilot.control.lateral_state import number, on_ground, wrapped_degrees
 from digital_pilot.control.perceptual_gate import SPMContract, finite_number
@@ -93,11 +93,13 @@ class PerceivedHessAxis:
         self.period_s = period_s
         self.remainder_s = 0.0
 
-    def step(self, error: float, dt_s: float) -> tuple[float, dict[str, Any]]:
+    def step(
+        self, error: float, dt_s: float, modulation: HessRuntimeModulation | None = None
+    ) -> tuple[float, dict[str, Any]]:
         elapsed = self.remainder_s + dt_s
         steps = math.floor(elapsed / self.period_s + 1e-12)
         for _ in range(steps):
-            self.core.step(error, self.period_s)
+            self.core.step_modulated(error, self.period_s, modulation)
         self.remainder_s = max(0.0, elapsed - steps * self.period_s)
         result = self.core.last_result
         force = result.total_pilot_output_n if result else 0.0
@@ -225,6 +227,7 @@ class HessYawControlModel:
         decrab_active: bool = False,
         urgency: float = 0.0,
         crosswind_from_right_kt: float = 0.0,
+        modulation: HessRuntimeModulation | None = None,
     ) -> tuple[float, dict[str, Any]]:
         cfg, mapping = self.config, self.config.mapping
         try:
@@ -260,7 +263,7 @@ class HessYawControlModel:
             else:
                 ff = cfg.ari_gain * roll_command
             ff *= cfg.preview_authority
-            force, trace = self._axis.step(perceived_error_deg, dt_s)
+            force, trace = self._axis.step(perceived_error_deg, dt_s, modulation)
             assert mapping.gain_ratio_per_n is not None and mapping.sign is not None
             request = ff + mapped_force(
                 force, mapping.gain_ratio_per_n, mapping.sign, mapping.bias, mapping.deadzone_n
@@ -274,6 +277,7 @@ class HessYawControlModel:
             ground_regime=ground,
             decrab_active=decrab_active,
             urgency=urgency,
+            crosswind_from_right_kt=crosswind_from_right_kt,
             feedforward=ff,
             requested_command=request,
             command=command,

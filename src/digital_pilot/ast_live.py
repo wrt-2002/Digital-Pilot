@@ -70,6 +70,8 @@ AstOperation = Literal[
     "2B_LANDING",
 ]
 CROSSWIND_LIMIT_KT = 13.0
+TAKEOFF_CROSSWIND_PRESET_KT = 9.0
+TAKEOFF_CROSSWIND_RELATIVE_DEG = 90.0
 BRAKE = "sim/cockpit2/controls/parking_brake_ratio"
 SERVOS = "sim/cockpit2/autopilot/servos_on"
 JOYSTICK_OVERRIDE = "sim/operation/override/override_joystick"
@@ -576,10 +578,12 @@ class AstExercise:
             "sim/weather/shear_speed_kt[0]",
         )
         source, speed, direction, gust = await read_finite(self.reader, refs)
-        expected_true = (self.mission.runway.true_heading_deg + 90.0) % 360.0
+        expected_true = (
+            self.mission.runway.true_heading_deg + TAKEOFF_CROSSWIND_RELATIVE_DEG
+        ) % 360.0
         if (
             source != (0.0,)
-            or abs(speed[0] - 9.0) > 0.1
+            or abs(speed[0] - TAKEOFF_CROSSWIND_PRESET_KT) > 0.1
             or abs(gust[0] - 2.0) > 0.1
             or abs(wrapped_degrees(expected_true, direction[0])) > 5.0
         ):
@@ -782,6 +786,11 @@ class AstExercise:
         previous_time = None
         phase_started = None
         crosswind = authorization.operation == "1B"
+        nominal_right_crosswind_kt = (
+            TAKEOFF_CROSSWIND_PRESET_KT * math.sin(math.radians(TAKEOFF_CROSSWIND_RELATIVE_DEG))
+            if crosswind
+            else 0.0
+        )
         wind_limit = CROSSWIND_LIMIT_KT if crosswind else 0.5
         if crosswind:
             await self.verify_crosswind_preset()
@@ -873,15 +882,8 @@ class AstExercise:
                 "heading_error_deg": heading_error,
             }
             heading_target = mission.runway.magnetic_heading_deg
-            right_crosswind_kt = 0.0
+            right_crosswind_kt = nominal_right_crosswind_kt if ground else 0.0
             if ground and crosswind:
-                relative_wind = wrapped_degrees(
-                    number(snapshot, "ast.wind_heading_deg_mag"),
-                    mission.runway.magnetic_heading_deg,
-                )
-                right_crosswind_kt = number(snapshot, "ast.wind_speed_kt") * math.sin(
-                    math.radians(relative_wind)
-                )
                 track_error = (
                     wrapped_degrees(
                         mission.runway.true_heading_deg,
