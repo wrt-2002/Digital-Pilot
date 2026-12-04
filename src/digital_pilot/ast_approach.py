@@ -61,12 +61,26 @@ class ApproachScenario:
     wind_direction_relative_deg: float
     gust_increment_kt: float
 
+    @property
+    def maximum_wind_kt(self) -> float:
+        return 24.0 if self.scenario_id == "2B" else 18.0
+
 
 SCENARIOS: dict[ApproachId, ApproachScenario] = {
     "2A": ApproachScenario("2A", -4500.0, -120.0, 120.0, 77.0, 0.40, 3.0, 0.0, 0.0),
-    "2B": ApproachScenario("2B", -5000.0, 0.0, 0.0, 65.0, 0.47, 11.0, -90.0, 6.0),
+    "2B": ApproachScenario("2B", -5000.0, 0.0, 0.0, 65.0, 0.47, 14.0, 150.0, 6.0),
     "2B_LANDING": ApproachScenario("2B_LANDING", -5000.0, 0.0, 0.0, 65.0, 0.47, 11.0, -90.0, 2.0),
 }
+
+
+def approach_scheduler_config(mission: FullMissionConfig) -> TacticalSchedulerConfig:
+    return TacticalSchedulerConfig(
+        go_around_gate_agl_ft=350.0,
+        instability_confirm_s=mission.targets.approach_instability_hold_s,
+        max_approach_cross_track_m=30.0,
+        max_approach_sink_fpm=500.0,
+        max_approach_speed_error_kt=8.0,
+    )
 
 
 def approach_path_agl_ft(along_m: float) -> float:
@@ -83,7 +97,7 @@ def verify_approach_start(
     scenario: ApproachScenario,
     snapshot: AircraftStateSnapshot,
 ) -> None:
-    verify_common(snapshot, allow_paused=True, maximum_wind_kt=18.0)
+    verify_common(snapshot, allow_paused=True, maximum_wind_kt=scenario.maximum_wind_kt)
     along, cross = runway_position(mission, snapshot)
     relative_glide = (
         number(snapshot, "altitude.msl_ft")
@@ -250,18 +264,12 @@ async def run_approach(
     mission = exercise.mission
     controller = FourAxisPilotController(exercise.config)
     scheduler = TacticalModeAndAttentionScheduler(
-        TacticalSchedulerConfig(
-            go_around_gate_agl_ft=350.0,
-            instability_confirm_s=mission.targets.approach_instability_hold_s,
-            max_approach_cross_track_m=mission.targets.maximum_approach_cross_track_m,
-            max_approach_sink_fpm=550.0,
-        ),
-        mission.runway,
+        approach_scheduler_config(mission), mission.runway
     )
     nominal_crosswind_kt = scenario.wind_speed_kt * math.sin(
         math.radians(scenario.wind_direction_relative_deg)
     )
-    envelope = approved_envelope(exercise.config)
+    envelope = approved_envelope(exercise.config, minimum_vertical_speed_fpm=-900.0)
     before = await exercise.snapshot()
     verify_approach_start(mission, scenario, before)
     if check_weather:
@@ -290,7 +298,7 @@ async def run_approach(
     for index in range(1800):
         await asyncio.sleep(max(0.0, start + SAMPLE_PERIOD_S * index - time.monotonic()))
         snapshot = await exercise.snapshot()
-        verify_common(snapshot, maximum_wind_kt=18.0)
+        verify_common(snapshot, maximum_wind_kt=scenario.maximum_wind_kt)
         exercise.verify_pilot(snapshot)
         clock = number(snapshot, "simulator.time_s")
         dt = SAMPLE_PERIOD_S if previous_time is None else clock - previous_time
@@ -319,7 +327,7 @@ async def run_approach(
             if previous_airborne_sink is None:
                 raise RuntimeError("Touchdown has no immediately preceding airborne observation")
             sink = max(0.0, -climb, previous_airborne_sink)
-            if sink > 400:
+            if sink >= 400:
                 raise RuntimeError(f"Touchdown sink exceeded the criterion: {sink:.1f} ft/min")
             return {
                 "touchdown_along_m": along,

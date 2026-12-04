@@ -10,6 +10,11 @@ import pytest
 from pydantic import ValidationError
 
 from digital_pilot.ast_live import load_controller, load_mission
+from digital_pilot.control.energy_inceptor import (
+    PulsedEnergyInceptorConfig,
+    PulsedThrottleTrimController,
+    ThrottleRegime,
+)
 from digital_pilot.control.four_axis_spm import FourAxisPilotController
 from digital_pilot.control.hess_core import HessPilotCore, HessRuntimeModulation
 from digital_pilot.control.tactical_scheduler import (
@@ -307,9 +312,55 @@ def test_external_flare_reference_is_the_total_pitch_even_in_a_bank() -> None:
     assert directive.mode is TacticalControlMode.FLARE_DECRAB_PREVIEW
     assert trace["pitch"]["flare_preview_deg"] == 0
     assert trace["pitch"]["reference_deg"] == directive.resolved_pitch_reference_deg
-    assert 2.0 <= trace["pitch"]["reference_deg"] <= 7.5
+    assert trace["pitch"]["reference_deg"] == 9.5
     assert trace["yaw"]["decrab_active"]
     assert trace["energy"]["regime"] == "FLARE_IDLE"
+
+
+@pytest.mark.parametrize(
+    ("regime", "approach_active"),
+    [("APPROACH", False), ("ENERGY_RECOVERY", False), ("STEPPED_ENERGY", True)],
+)
+def test_approach_underspeed_stops_a_pending_reduction_despite_perception_lag(
+    regime: ThrottleRegime, approach_active: bool
+) -> None:
+    model = PulsedThrottleTrimController(PulsedEnergyInceptorConfig(refractory_s=0.1))
+    common = dict(
+        target_airspeed_kt=65.0,
+        target_altitude_ft=1500.0,
+        pitch_force_n=0.0,
+        regime=regime,
+        approach_active=approach_active,
+    )
+    fast = observation(**{"airspeed.indicated_kt": 73.0})
+    slow = observation(**{"airspeed.indicated_kt": 57.9})
+    first = model.step(fast, 0.1, **common)
+    next_result = model.step(slow, 0.1, perceived_airspeed_error_kt=-4.0, **common)
+    assert first.throttle_step_delta < 0
+    assert next_result.throttle_step_delta == 0
+    assert next_result.throttle == first.throttle
+
+
+def test_approach_power_floor_does_not_change_procedural_idle() -> None:
+    cfg = PulsedEnergyInceptorConfig(refractory_s=0.1, approach_minimum_throttle=0.25)
+    model = PulsedThrottleTrimController(cfg)
+    common = dict(target_airspeed_kt=65.0, target_altitude_ft=1500.0, pitch_force_n=0.0)
+    fast = observation(**{"airspeed.indicated_kt": 73.0})
+    rows = [model.step(fast, 0.1, regime="APPROACH", **common) for _ in range(15)]
+    assert min(row.throttle for row in rows) == pytest.approx(0.25)
+    rows = [model.step(fast, 0.1, regime="FLARE_IDLE", **common) for _ in range(6)]
+    assert rows[-1].throttle == 0.0
+
+
+def test_flare_enters_at_28_ft_and_clamps_to_the_new_pitch_range() -> None:
+    scheduler = TacticalModeAndAttentionScheduler(TacticalSchedulerConfig.skilled())
+    before = scheduler.step(approach(), observation(agl=28.1), 0.1)
+    assert before.mode is TacticalControlMode.APPROACH_PATH_TRACK
+    at_gate = scheduler.step(
+        approach(), observation(agl=28.0, **{"vertical_speed.fpm": 100.0}), 0.1
+    )
+    assert at_gate.mode is TacticalControlMode.FLARE_DECRAB_PREVIEW
+    assert at_gate.resolved_pitch_reference_deg == 2.5
 
 
 def test_control_import_boundary() -> None:

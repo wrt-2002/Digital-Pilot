@@ -34,6 +34,8 @@ class TacticalControlMode(StrEnum):
 TacticalThrottleRegime = Literal[
     "TAKEOFF_FULL_POWER", "GO_AROUND_FULL_POWER", "FLARE_IDLE", "GROUND_IDLE", "STEPPED_ENERGY"
 ]
+FLARE_PITCH_MIN_DEG = 2.5
+FLARE_PITCH_MAX_DEG = 9.5
 Positive = Annotated[float, Field(gt=0)]
 PriorityWeights = tuple[Positive, Positive, Positive, Positive]
 
@@ -112,7 +114,7 @@ class TacticalSchedulerConfig(SPMContract):
     max_approach_bank_deg: float = Field(default=20, gt=0, le=30)
     go_around_speed_kt: Positive = 75.0
     go_around_pitch_deg: float = Field(default=7.5, gt=0, le=12)
-    flare_entry_agl_ft: Positive = 22.0
+    flare_entry_agl_ft: Positive = 28.0
     energy_recovery_enter_ft: Positive = 80.0
     energy_recovery_exit_ft: Positive = 40.0
     intercept_offset_enter_m: Positive = 80.0
@@ -424,8 +426,11 @@ class TacticalModeAndAttentionScheduler:
             bank_ref = 0.0
         elif flare:
             regime = "FLARE_IDLE"
-            preview = 3.0 * max(0.0, 1 - math.exp((agl - cfg.flare_entry_agl_ft) / 13.0))
-            pitch = min(7.5, max(2.0, 3.5 + 0.011 * (-150.0 - vsi) + preview))
+            preview = -3.0 * math.expm1(-max(0.0, cfg.flare_entry_agl_ft - agl) / 13.0)
+            pitch = min(
+                FLARE_PITCH_MAX_DEG,
+                max(FLARE_PITCH_MIN_DEG, 4.2 + 0.014 * (-100.0 - vsi) + preview),
+            )
             heading = self.runway.magnetic_heading_deg if self.runway is not None else heading
         elif selected is mode.ROTATION_TRANSITION:
             regime = "TAKEOFF_FULL_POWER"

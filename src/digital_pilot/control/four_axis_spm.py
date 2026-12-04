@@ -34,7 +34,12 @@ from digital_pilot.control.perceptual_gate import (
     SPMContract,
 )
 from digital_pilot.control.roll_config import HessRollManifest, LateralIntent
-from digital_pilot.control.tactical_scheduler import TacticalControlMode, TacticalScheduleDirective
+from digital_pilot.control.tactical_scheduler import (
+    FLARE_PITCH_MAX_DEG,
+    FLARE_PITCH_MIN_DEG,
+    TacticalControlMode,
+    TacticalScheduleDirective,
+)
 from digital_pilot.full_mission import MissionGuidance, MissionPhaseState
 from digital_pilot.types import AircraftStateSnapshot, ControlOutput
 
@@ -192,7 +197,7 @@ class FourAxisPilotController:
         )
         flare = rotation = 0.0
         if resolved_flare:
-            base = min(7.5, max(2.0, base))
+            base = min(FLARE_PITCH_MAX_DEG, max(FLARE_PITCH_MIN_DEG, base))
             turn = 0.0
         elif not ground and phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE):
             height_fraction = min(1.0, max(0.0, agl / cfg.flare_reference_agl_ft))
@@ -407,6 +412,11 @@ class FourAxisPilotController:
             pitch_force_n=pitch_force,
             regime=regime,
             perceived_airspeed_error_kt=samples["airspeed"].perceived_error,
+            approach_active=(
+                phase is MissionPhaseState.APPROACH
+                or tactical is not None
+                and tactical.mode is TacticalControlMode.ENERGY_RECOVERY_INTERCEPT
+            ),
             start_energy_recovery=(
                 tactical is not None
                 and tactical.mode is TacticalControlMode.ENERGY_RECOVERY_INTERCEPT

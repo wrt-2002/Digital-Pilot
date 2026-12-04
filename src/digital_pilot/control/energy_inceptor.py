@@ -38,6 +38,8 @@ class PulsedEnergyInceptorConfig(SPMContract):
     maximum_step: float = Field(default=0.10, gt=0, le=1)
     minimum_throttle: float = Field(default=0, ge=0, lt=1)
     maximum_throttle: float = Field(default=1, gt=0, le=1)
+    underspeed_reduce_guard_kt: float = Field(default=3.0, ge=0.0)
+    approach_minimum_throttle: float = Field(default=0.20, ge=0.0, lt=1.0)
     lever_slewing_rate_per_s: float = Field(default=0.80, gt=0)
     minimum_trim_agl_ft: float = Field(default=300, ge=0)
     trim_threshold_n: float = Field(default=1.0, gt=0)
@@ -52,6 +54,7 @@ class PulsedEnergyInceptorConfig(SPMContract):
         if (
             self.maximum_throttle <= self.minimum_throttle
             or self.minimum_quantum > self.maximum_step
+            or self.approach_minimum_throttle > self.maximum_throttle
         ):
             raise ValueError("Invalid closed-loop throttle bounds or step quantum")
         return self
@@ -97,6 +100,9 @@ class PulsedThrottleTrimController:
         speed_error: float,
         dt_s: float,
         start_energy_recovery: bool,
+        *,
+        approach_active: bool,
+        measured_speed_error_kt: float,
     ) -> float:
         cfg = self.config
         if regime in ("TAKEOFF_FULL_POWER", "GO_AROUND_FULL_POWER", "FLARE_IDLE", "GROUND_IDLE"):
@@ -108,7 +114,20 @@ class PulsedThrottleTrimController:
         if self._procedural:
             self._held = self._throttle
             self._procedural = False
-        self._held = max(cfg.minimum_throttle, min(cfg.maximum_throttle, self._held))
+        approach_power = regime in ("APPROACH", "ENERGY_RECOVERY") or (
+            regime == "STEPPED_ENERGY" and approach_active
+        )
+        minimum = (
+            max(cfg.minimum_throttle, cfg.approach_minimum_throttle)
+            if approach_power
+            else cfg.minimum_throttle
+        )
+        underspeed = approach_power and (
+            max(speed_error, measured_speed_error_kt) > cfg.underspeed_reduce_guard_kt
+        )
+        if underspeed:
+            self._held = max(self._held, self._throttle)
+        self._held = max(minimum, min(cfg.maximum_throttle, self._held))
         self._since_step += dt_s
         if start_energy_recovery and not self._has_pulsed:
             self._since_step = max(self._since_step, cfg.refractory_s)
@@ -120,14 +139,14 @@ class PulsedThrottleTrimController:
             cfg.energy_gain_per_ft * energy + cfg.airspeed_gain_per_kt * speed_error,
             cfg.maximum_step,
         )
-        if abs(demand) < cfg.minimum_quantum:
+        if abs(demand) < cfg.minimum_quantum or (underspeed and demand < 0):
             return 0.0
         quanta = min(
             math.floor(abs(demand) / cfg.minimum_quantum + 0.5),
             math.floor(cfg.maximum_step / cfg.minimum_quantum + 1e-12),
         )
         delta = math.copysign(quanta * cfg.minimum_quantum, demand)
-        target = max(cfg.minimum_throttle, min(cfg.maximum_throttle, self._held + delta))
+        target = max(minimum, min(cfg.maximum_throttle, self._held + delta))
         applied = target - self._held
         if applied:
             self._held = target
@@ -173,6 +192,7 @@ class PulsedThrottleTrimController:
         regime: ThrottleRegime,
         perceived_airspeed_error_kt: float | None = None,
         start_energy_recovery: bool = False,
+        approach_active: bool = False,
     ) -> EnergyInceptorResult:
         cfg = self.config
         if finite_number(dt_s, "dt_s") <= 0 or regime not in get_args(ThrottleRegime):
@@ -210,7 +230,13 @@ class PulsedThrottleTrimController:
                 raise ValueError("Initial throttle readback is outside 0..1")
             self._initial_lever = self._held = self._throttle = lever
         pulse = self._move_target(
-            regime, perceived_energy, speed_error, dt_s, start_energy_recovery
+            regime,
+            perceived_energy,
+            speed_error,
+            dt_s,
+            start_energy_recovery,
+            approach_active=approach_active,
+            measured_speed_error_kt=target - actual,
         )
         travel = cfg.lever_slewing_rate_per_s * dt_s
         distance = self._held - self._throttle

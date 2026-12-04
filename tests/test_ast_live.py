@@ -29,6 +29,7 @@ from digital_pilot.ast_live import (
     SURFACES,
     AstAuthorization,
     AstExercise,
+    approved_envelope,
     initial_climb_bank_reference,
     load_controller,
     load_mission,
@@ -42,6 +43,7 @@ from digital_pilot.control.c172_ias import (
     PILOT_CAS,
     ast_control_ias,
 )
+from digital_pilot.control.tactical_scheduler import TacticalModeAndAttentionScheduler
 from digital_pilot.flight_control import (
     PLANEPATH_OVERRIDE_DATAREF,
     FlightCommandPermit,
@@ -50,6 +52,7 @@ from digital_pilot.flight_control import (
     FlightWritePermit,
     control_values,
 )
+from digital_pilot.full_mission import MissionGuidance, MissionPhaseState
 from digital_pilot.provenance import FlightSceneBaseline
 from digital_pilot.types import AircraftStateSnapshot, ControlOutput
 
@@ -299,6 +302,63 @@ def test_2a_mismatched_native_preset_leaves_scene_untouched() -> None:
         assert bench.planepath == (0.0,) * 20
 
     asyncio.run(exercise())
+
+
+def test_approach_sink_envelope_leaves_takeoff_default_in_place() -> None:
+    controller = load_controller(ROOT)
+    assert approved_envelope(controller).signal_bands["vertical_speed.fpm"].minimum == -600.0
+    approach = approved_envelope(controller, minimum_vertical_speed_fpm=-900.0)
+    assert approach.signal_bands["vertical_speed.fpm"].minimum == -900.0
+
+
+@pytest.mark.parametrize(
+    ("cross", "sink", "ias", "reason"),
+    [
+        (30.1, -499.0, 65.0, "cross_track"),
+        (0.0, -501.0, 65.0, "sink_rate"),
+        (0.0, -499.0, 56.9, "airspeed"),
+    ],
+)
+def test_live_2b_uses_precision_approach_thresholds(
+    cross: float, sink: float, ias: float, reason: str
+) -> None:
+    from digital_pilot.ast_approach import approach_scheduler_config
+
+    mission = load_mission(ROOT)
+    scenario = SCENARIOS["2B"]
+    assert (scenario.wind_speed_kt, scenario.wind_direction_relative_deg) == (14.0, 150.0)
+    assert scenario.gust_increment_kt == 6.0 and scenario.maximum_wind_kt == 24.0
+    cfg = approach_scheduler_config(mission)
+    assert cfg.go_around_gate_agl_ft == 350.0
+    scheduler = TacticalModeAndAttentionScheduler(cfg, mission.runway)
+    latitude, longitude = mission.runway.from_runway_frame(-1000.0, cross)
+    guidance = MissionGuidance(
+        phase=MissionPhaseState.APPROACH,
+        target_heading_deg=mission.runway.magnetic_heading_deg,
+        target_airspeed_kt=65.0,
+        target_altitude_ft=None,
+        target_pitch_deg=1.0,
+        target_roll_deg=0.0,
+        target_throttle=0.47,
+        source_rule_id="test",
+    )
+    signals = {
+        IAS: ias,
+        "airframe.on_ground": False,
+        "vertical_speed.fpm": sink,
+        "attitude.roll_deg": 0.0,
+        "aero.sideslip_deg": 0.0,
+        "position.latitude_deg": latitude,
+        "position.longitude_deg": longitude,
+    }
+    for _ in range(11):
+        above = sample(**{**signals, "altitude.agl_ft": 350.1})
+        assert not scheduler.step(guidance, above, 0.1).go_around_triggered
+    below = sample(**{**signals, "altitude.agl_ft": 350.0})
+    for _ in range(9):
+        assert not scheduler.step(guidance, below, 0.1).go_around_triggered
+    directive = scheduler.step(guidance, below, 0.1)
+    assert directive.go_around_triggered and directive.reason == reason
 
 
 @pytest.mark.parametrize("mismatch", [False, True])

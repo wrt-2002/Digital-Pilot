@@ -320,12 +320,16 @@ async def release_snapshot(reader: StateGateway) -> dict[str, Any]:
     }
 
 
-def approved_envelope(config: FourAxisSPMConfig) -> FlightEnvelopeSupervisor:
-    source = "CYKF staged controls and installed C172 AST 1A"
+def approved_envelope(
+    config: FourAxisSPMConfig, *, minimum_vertical_speed_fpm: float = -600.0
+) -> FlightEnvelopeSupervisor:
+    source = "CYKF staged controls and installed C172 AST"
     bands = {
         "attitude.pitch_deg": SignalBand(minimum=-10, maximum=18, unit="deg", source_key=source),
         "attitude.roll_deg": SignalBand(minimum=-20, maximum=20, unit="deg", source_key=source),
-        "vertical_speed.fpm": SignalBand(minimum=-600, maximum=1600, unit="fpm", source_key=source),
+        "vertical_speed.fpm": SignalBand(
+            minimum=minimum_vertical_speed_fpm, maximum=1600, unit="fpm", source_key=source
+        ),
     }
     spec = {
         "pitch": (config.pitch_mapping.pitch_limit, 0.35),
