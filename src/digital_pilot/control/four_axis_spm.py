@@ -311,6 +311,11 @@ class FourAxisPilotController:
             bank.reference_deg - (actual_bank if previous_bank is None else previous_bank)
         ) / dt_s
         base = schedule.resolved_pitch_reference_deg
+        resolved_flare = base is not None and (
+            phase is MissionPhaseState.FLARE
+            or isinstance(schedule, FourAxisScheduleOverride)
+            and schedule.bypass_internal_flare_preview
+        )
         preview = self._pitch_preview(
             phase,
             guidance.target_pitch_deg if base is None else base,
@@ -318,17 +323,16 @@ class FourAxisPilotController:
             ground,
             agl,
             ias,
-            resolved_flare=base is not None
-            and (
-                phase is MissionPhaseState.FLARE
-                or isinstance(schedule, FourAxisScheduleOverride)
-                and schedule.bypass_internal_flare_preview
-            ),
+            resolved_flare=resolved_flare,
         )
         reference = preview["reference_deg"]
         pitch_rate = (
             0.0 if self._pitch_reference is None else (reference - self._pitch_reference) / dt_s
         )
+        # In flare the feedback loop can ease the nose down as sink is arrested.
+        # A falling reference must not also add a proactive nose-down command.
+        if resolved_flare:
+            pitch_rate = max(0.0, pitch_rate)
         raw: dict[ChannelName, float] = {
             "pitch": reference
             - number(snapshot, "attitude.pitch_deg")

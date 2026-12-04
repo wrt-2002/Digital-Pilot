@@ -317,6 +317,23 @@ def test_external_flare_reference_is_the_total_pitch_even_in_a_bank() -> None:
     assert trace["energy"]["regime"] == "FLARE_IDLE"
 
 
+def test_flare_preview_does_not_push_nose_down_as_the_reference_eases() -> None:
+    controller = FourAxisPilotController(load_controller(ROOT))
+    scheduler = TacticalModeAndAttentionScheduler(TacticalSchedulerConfig.skilled())
+    guidance = approach()
+    traces = []
+    for index, (height, vsi) in enumerate(((29.0, -335.0), (27.5, -335.0), (23.0, -140.0))):
+        sample = observation(index, agl=height, **{"vertical_speed.fpm": vsi})
+        directive = scheduler.step(guidance, sample, 0.1)
+        output = controller.step(guidance, sample, 0.1, schedule=directive)
+        traces.append(output.metadata["dm_4axis_spm"]["pitch"])
+    assert traces[1]["reference_deg"] > traces[0]["reference_deg"]
+    assert traces[1]["rate_feedforward"] > 0.0
+    assert traces[2]["reference_deg"] < traces[1]["reference_deg"]
+    assert traces[2]["rate_feedforward"] == 0.0
+    assert traces[2]["flare_preview_deg"] == 0.0
+
+
 @pytest.mark.parametrize(
     ("regime", "approach_active"),
     [("APPROACH", False), ("ENERGY_RECOVERY", False), ("STEPPED_ENERGY", True)],
