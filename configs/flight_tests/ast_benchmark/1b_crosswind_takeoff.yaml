@@ -1,0 +1,14 @@
+scenario_id: AST_1B_CROSSWIND_TAKEOFF
+airport_icao: CYKF
+runway_id: "26"
+duration_s: 95
+initial_along_m: 0
+initial_cross_m: 0
+initial_glide_offset_ft: 0
+initial_ias_kt: 0
+initial_throttle: 0
+flap_ratio: 0
+target_ias_kt: 75
+rotation_speed_kt: 55
+climb_target_msl_ft: 1600
+wind: {speed_kt: 9, direction_relative_deg: 90, gust_kt: 2}

@@ -1,0 +1,13 @@
+scenario_id: AST_2A_HIGH_ENERGY_OFFSET_APPROACH
+airport_icao: CYKF
+runway_id: "26"
+duration_s: 130
+initial_along_m: -4500
+# RunwayGeometry defines positive cross track to the left of the centerline.
+initial_cross_m: -120
+initial_glide_offset_ft: 120
+initial_ias_kt: 77
+initial_throttle: 0.40
+flap_ratio: 0.333
+target_ias_kt: 65
+wind: {speed_kt: 3, direction_relative_deg: 0, gust_kt: 0}

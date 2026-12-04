@@ -1,0 +1,21 @@
+scenario_id: AST_2B_CROSSWIND_GUST_APPROACH
+airport_icao: CYKF
+runway_id: "26"
+duration_s: 140
+# At 65 kt a 5 km final needs more than 140 s to complete flare and touchdown.
+terminal_extension_s: 35
+initial_along_m: -5000
+initial_cross_m: 0
+initial_glide_offset_ft: 0
+initial_ias_kt: 65
+initial_throttle: 0.47
+flap_ratio: 0.333
+target_ias_kt: 65
+wind: {speed_kt: 11, direction_relative_deg: -90, gust_kt: 2, gust_below_agl_ft: 350}
+go_around_boundary_wind:
+  speed_kt: 14
+  direction_relative_deg: 150
+  gust_kt: 6
+  gust_below_agl_ft: 350
+
+  aloft_wind_fraction: 0.30
