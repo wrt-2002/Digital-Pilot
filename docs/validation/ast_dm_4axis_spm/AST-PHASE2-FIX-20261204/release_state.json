@@ -1,0 +1,385 @@
+{
+  "verified": true,
+  "scenarios": [
+    {
+      "run_id": "AST-LIVE-20261204-044454",
+      "verified": true,
+      "authority": "RELEASED",
+      "errors": [],
+      "observations": [
+        {
+          "utc": "2026-12-04T04:46:42.518622+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 0.0
+        },
+        {
+          "utc": "2026-12-04T04:46:42.627576+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 0.0
+        }
+      ]
+    },
+    {
+      "run_id": "AST-LIVE-20261204-044806",
+      "verified": true,
+      "authority": "RELEASED",
+      "errors": [],
+      "observations": [
+        {
+          "utc": "2026-12-04T04:50:47.336758+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 0.0
+        },
+        {
+          "utc": "2026-12-04T04:50:47.438323+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 0.0
+        }
+      ]
+    },
+    {
+      "run_id": "AST-LIVE-20261204-045223",
+      "verified": true,
+      "authority": "RELEASED",
+      "errors": [],
+      "observations": [
+        {
+          "utc": "2026-12-04T04:54:12.072843+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 0.0
+        },
+        {
+          "utc": "2026-12-04T04:54:12.179499+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 0.0
+        }
+      ]
+    },
+    {
+      "run_id": "AST-LIVE-20261204-045605",
+      "verified": true,
+      "authority": "RELEASED",
+      "errors": [],
+      "observations": [
+        {
+          "utc": "2026-12-04T04:58:47.022091+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 1.0
+        },
+        {
+          "utc": "2026-12-04T04:58:47.131099+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 1.0
+        }
+      ]
+    },
+    {
+      "run_id": "AST-LIVE-20261204-050032",
+      "verified": true,
+      "authority": "RELEASED",
+      "errors": [],
+      "observations": [
+        {
+          "utc": "2026-12-04T05:03:15.798158+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 1.0
+        },
+        {
+          "utc": "2026-12-04T05:03:15.905716+00:00",
+          "paused": true,
+          "override_planepath": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "autopilot": false,
+          "controls": {
+            "pitch": 0.0,
+            "roll": 0.0,
+            "yaw": 0.0,
+            "throttle": 0.0
+          },
+          "parking_brake_ratio": 1.0
+        }
+      ]
+    }
+  ]
+}
