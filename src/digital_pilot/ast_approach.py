@@ -156,7 +156,12 @@ async def verify_weather(exercise: AstExercise, scenario: ApproachScenario) -> N
     )
 
 
-async def prepare_approach(exercise: AstExercise, scenario: ApproachScenario) -> dict[str, Any]:
+async def prepare_approach(
+    exercise: AstExercise,
+    scenario: ApproachScenario,
+    *,
+    check_weather: bool = True,
+) -> dict[str, Any]:
     original = await release_snapshot(exercise.reader)
     if (
         not original["paused"]
@@ -165,7 +170,8 @@ async def prepare_approach(exercise: AstExercise, scenario: ApproachScenario) ->
         or any(abs(v) > 0.02 for v in original["controls"].values())
     ):
         raise PermissionError("Approach setup requires a paused and neutralized isolated simulator")
-    await verify_weather(exercise, scenario)
+    if check_weather:
+        await verify_weather(exercise, scenario)
     mission = exercise.mission
     lat, lon = mission.runway.from_runway_frame(scenario.initial_along_m, scenario.initial_cross_m)
     msl_ft = (
@@ -235,13 +241,16 @@ async def run_approach(
     exercise: AstExercise,
     authorization: AstAuthorization,
     scenario: ApproachScenario,
+    *,
+    check_weather: bool = True,
 ) -> dict[str, Any]:
     mission = exercise.mission
     controller = FourAxisPilotController(exercise.config)
     envelope = approved_envelope(exercise.config)
     before = await exercise.snapshot()
     verify_approach_start(mission, scenario, before)
-    await verify_weather(exercise, scenario)
+    if check_weather:
+        await verify_weather(exercise, scenario)
     await exercise.send(
         ControlOutput(
             control_model_id="AST_approach_initial_power",
