@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -161,9 +162,6 @@ class AstBenchmarkScenario(SPMContract):
             not is_2b and self.severity is not None
         ):
             raise ValueError("Both wind presets are required for 2B only")
-        for wind in (self.wind, self.go_around_boundary_wind):
-            if wind is not None and abs(wind.nominal_right_crosswind_kt) > 15:
-                raise ValueError("Nominal crosswind exceeds the tactical scheduler range")
         return self
 
     @property
@@ -517,8 +515,19 @@ class CoupledC172PreSimPlant:
         self.heading = (self.heading + self.yaw_rate * dt + 180) % 360 - 180
 
 
-class AstTrialSample(SPMContract):
+class ControlSample(SPMContract):
     time_s: float
+    on_ground: bool
+    sideslip_deg: float
+    pitch: float
+    roll: float
+    yaw: float
+    throttle: float
+    trim_step: float
+    filtered_pitch_force_n: float | None = None
+
+
+class AstTrialSample(ControlSample):
     along_m: float
     cross_m: float
     agl_ft: float
@@ -526,37 +535,40 @@ class AstTrialSample(SPMContract):
     target_ias_kt: float
     altitude_error_ft: float | None
     vertical_speed_fpm: float
-    sideslip_deg: float
     bank_deg: float
     pitch_attitude_deg: float
     heading_relative_deg: float
-    on_ground: bool
-    pitch: float
-    roll: float
-    yaw: float
-    throttle: float
     throttle_step: float
-    trim_step: float
     tactical_mode: TacticalControlMode | None
     tactical_reason: str | None
     go_around_triggered: bool
 
 
-class AstTrialMetrics(SPMContract):
+class ControlTextureMetrics(SPMContract):
+    psd_high_freq_ratio: dict[str, float]
+    dwell_median_s: dict[str, float]
+    max_abs_sideslip_deg: float | None
+    ari_cross_correlation: float
+    ari_lag_s: float
+    trim_step_count: int
+    mean_abs_pitch_force_n: float | None
+    sideslip_rms_deg: float | None
+    control_zero_crossing_rate_hz: dict[str, float]
+    control_dwell_durations_s: dict[str, tuple[float, ...]]
+    control_psd_band_power: dict[str, dict[str, float]]
+
+
+class AstTrialMetrics(ControlTextureMetrics):
     cross_track_rmse_m: float
     max_abs_cross_track_m: float
     airspeed_rmse_kt: float
     glidepath_altitude_rmse_ft: float | None
-    sideslip_rms_deg: float | None
     max_abs_bank_deg: float
     touchdown_along_m: float | None
     touchdown_sink_fpm: float | None
     go_around_triggered: bool
     go_around_trigger_agl_ft: float | None
-    control_zero_crossing_rate_hz: dict[str, float]
-    control_dwell_durations_s: dict[str, tuple[float, ...]]
     throttle_discrete_step_count: int
-    control_psd_band_power: dict[str, dict[str, float]]
     tactical_modes: tuple[TacticalControlMode, ...]
     final_agl_ft: float
     final_vertical_speed_fpm: float
@@ -608,9 +620,18 @@ def wasserstein_1d(
     return distance
 
 
-def _control_metrics(
-    samples: Sequence[AstTrialSample], dt: float
-) -> tuple[dict[str, float], dict[str, tuple[float, ...]], dict[str, dict[str, float]]]:
+def control_texture_metrics(
+    samples: Sequence[ControlSample], dt_s: float, *, terminal: ControlSample | None = None
+) -> ControlTextureMetrics:
+    """Uniform commands; positive ARI lag means rudder follows aileron.
+
+    Steady force uses the last fifth of airborne commands with force telemetry.
+    Dwell is a consecutive sub-0.002 ratio/s hold.
+    """
+    dt = finite_number(dt_s, "dt_s")
+    if dt <= 0 or not samples:
+        raise ValueError("Texture requires command samples and a positive timestep")
+    high_freq: dict[str, float] = {}
     reversal_rates: dict[str, float] = {}
     dwells: dict[str, tuple[float, ...]] = {}
     bands: dict[str, dict[str, float]] = {}
@@ -624,15 +645,57 @@ def _control_metrics(
         dwells[axis] = tuple(float(length) * dt for length in edges[1::2] - edges[::2])
         # One-sided rectangular periodogram, integrated in ratio squared. DC is removed.
         frequency = np.fft.rfftfreq(signal.size, dt)
-        power = (np.abs(np.fft.rfft(signal - np.mean(signal))) / signal.size) ** 2
+        # Remove the first level before centering so a constant lever has exactly zero AC power.
+        variation = signal - signal[0]
+        power = (np.abs(np.fft.rfft(variation - np.mean(variation))) / signal.size) ** 2
         power[1 : (signal.size + 1) // 2] *= 2
+        total = float(power[1:].sum())
+        high_freq[axis] = min(1.0, float(power[frequency > 1].sum()) / total) if total else 0.0
         bands[axis] = {
             "<0.3 Hz": float(power[frequency < 0.3].sum()),
             "0.3–1.2 Hz": float(power[(frequency >= 0.3) & (frequency < 1.2)].sum()),
             "1.2–3.0 Hz": float(power[(frequency >= 1.2) & (frequency <= 3)].sum()),
             ">3.0 Hz": float(power[frequency > 3].sum()),
         }
-    return reversal_rates, dwells, bands
+    roll = np.array([s.roll for s in samples])
+    yaw = np.array([s.yaw for s in samples])
+    roll -= roll[0]
+    yaw -= yaw[0]
+    roll -= roll.mean()
+    yaw -= yaw.mean()
+    norm = np.linalg.norm(roll) * np.linalg.norm(yaw)
+    peak = lag = 0.0
+    if norm > np.finfo(float).eps:
+        # Zero-padded linear correlation, normalized by whole-series energy.
+        n = len(samples)
+        size = 1 << (2 * n - 1).bit_length()
+        corr = np.fft.irfft(np.fft.rfft(yaw, size) * np.fft.rfft(roll, size).conj(), size)
+        lags = np.arange(1 - n, n)
+        values = corr[lags % size] / norm
+        index = int(np.argmax(abs(values)))
+        peak, lag = float(np.clip(values[index], -1, 1)), float(lags[index]) * dt
+    airborne = [s for s in samples if not s.on_ground]
+    slip = [s.sideslip_deg for s in airborne]
+    if terminal is not None and not terminal.on_ground:
+        slip.append(terminal.sideslip_deg)
+    forces = [
+        abs(s.filtered_pitch_force_n)
+        for s in airborne[len(airborne) * 4 // 5 :]
+        if s.filtered_pitch_force_n is not None
+    ]
+    return ControlTextureMetrics(
+        psd_high_freq_ratio=high_freq,
+        dwell_median_s={k: float(np.median(v)) if v else 0.0 for k, v in dwells.items()},
+        control_zero_crossing_rate_hz=reversal_rates,
+        control_dwell_durations_s=dwells,
+        control_psd_band_power=bands,
+        ari_cross_correlation=peak,
+        ari_lag_s=lag,
+        sideslip_rms_deg=_rmse(slip) if slip else None,
+        max_abs_sideslip_deg=max(map(abs, slip), default=None),
+        trim_step_count=sum(s.trim_step != 0 for s in samples),
+        mean_abs_pitch_force_n=float(np.mean(forces)) if forces else None,
+    )
 
 
 def _rmse(values: Sequence[float]) -> float:
@@ -650,10 +713,9 @@ def compute_trial_metrics(
     dt = finite_number(dt_s, "dt_s")
     if dt <= 0 or not samples:
         raise ValueError("Trial metrics require samples and a positive timestep")
-    reversals, dwells, power = _control_metrics(samples, dt)
+    texture = control_texture_metrics(samples, dt, terminal=terminal_state)
     states = (*samples, terminal_state)
     trigger = next((sample.agl_ft for sample in samples if sample.go_around_triggered), None)
-    airborne_sideslip = [sample.sideslip_deg for sample in states if not sample.on_ground]
     glide_errors = [
         sample.altitude_error_ft for sample in states if sample.altitude_error_ft is not None
     ]
@@ -662,16 +724,13 @@ def compute_trial_metrics(
         max_abs_cross_track_m=max(abs(sample.cross_m) for sample in states),
         airspeed_rmse_kt=_rmse([sample.ias_kt - sample.target_ias_kt for sample in states]),
         glidepath_altitude_rmse_ft=_rmse(glide_errors) if glide_errors else None,
-        sideslip_rms_deg=_rmse(airborne_sideslip) if airborne_sideslip else None,
+        **texture.model_dump(),
         max_abs_bank_deg=max(abs(sample.bank_deg) for sample in states),
         touchdown_along_m=None if touchdown is None else touchdown[0],
         touchdown_sink_fpm=None if touchdown is None else touchdown[1],
         go_around_triggered=trigger is not None,
         go_around_trigger_agl_ft=trigger,
-        control_zero_crossing_rate_hz=reversals,
-        control_dwell_durations_s=dwells,
         throttle_discrete_step_count=sum(sample.throttle_step != 0 for sample in samples),
-        control_psd_band_power=power,
         tactical_modes=tuple(
             dict.fromkeys(
                 sample.tactical_mode for sample in samples if sample.tactical_mode is not None
@@ -715,6 +774,8 @@ def _pilot_config(root: Path, model: ModelId, seed: int) -> FourAxisSPMConfig:
         energy_gain_per_ft=0.0 if vanilla else 0.00070,
         airspeed_gain_per_kt=0.0 if vanilla else 0.006,
         minimum_quantum=0.03,
+        approach_fine_step_size=0.02 if model in ABLATION_MODELS[2:4] else None,
+        approach_minimum_throttle=0.30 if model in ABLATION_MODELS[2:4] else 0.20,
         trim_threshold_n=1000.0 if vanilla else 1.0,
     )
     return FourAxisSPMConfig(
@@ -755,6 +816,106 @@ def _pilot_config(root: Path, model: ModelId, seed: int) -> FourAxisSPMConfig:
         turn_lift_gain_deg_per_g=5.345 * preview,
         roll_preview_gain_s=0.25 * preview,
     )
+
+
+class BenchmarkController:
+    """Fresh state for one model/trial, shared by the surrogate and desktop runner."""
+
+    def __init__(
+        self,
+        model: ModelId,
+        pid: ClosedLoopMissionController,
+        pilot: FourAxisPilotController | None,
+        scheduler: TacticalModeAndAttentionScheduler | None,
+    ) -> None:
+        self.model, self.pid, self.pilot, self.scheduler = model, pid, pilot, scheduler
+
+    @property
+    def configuration_hash(self) -> str:
+        payload = {
+            "model": self.model,
+            "mission": self.pid.config.model_dump(mode="json"),
+            "pilot": self.pilot.config.configuration_hash if self.pilot else None,
+            "scheduler": self.scheduler.config.configuration_hash if self.scheduler else None,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+    def schedule(
+        self, guidance: MissionGuidance, snapshot: AircraftStateSnapshot, dt_s: float, wind: float
+    ) -> FourAxisScheduleOverride | TacticalScheduleDirective:
+        if self.scheduler is None or self.pilot is None:
+            return FourAxisScheduleOverride(crosswind_from_right_kt=wind)
+        return self.scheduler.step(
+            guidance,
+            snapshot,
+            dt_s,
+            channel_uncertainties=self.pilot.channel_uncertainties,
+            crosswind_from_right_kt=wind,
+        )
+
+    def step(
+        self,
+        guidance: MissionGuidance,
+        snapshot: AircraftStateSnapshot,
+        dt_s: float,
+        *,
+        schedule: FourAxisScheduleOverride | TacticalScheduleDirective,
+        lateral_intent: LateralIntent | None = None,
+    ) -> ControlOutput:
+        if self.pilot is None:
+            return self.pid.compute(
+                guidance, snapshot, dt_s, pitch_reference_deg=guidance.target_pitch_deg
+            )
+        output = self.pilot.step(
+            guidance, snapshot, dt_s, schedule=schedule, lateral_intent=lateral_intent
+        )
+        if self.model == "M1_Vanilla_Hess" and guidance.phase is MissionPhaseState.APPROACH:
+            ias = finite_number(snapshot.signals["airspeed.indicated_kt"], "IAS")
+            effort = self.pid.throttle.update(guidance.target_airspeed_kt - ias, dt_s)
+            return output.model_copy(
+                update={"throttle": max(0.0, min(1.0, guidance.target_throttle + effort))}
+            )
+        return output
+
+
+def build_benchmark_controller(
+    root: Path,
+    model: ModelId,
+    *,
+    seed: int = SEEDS[0],
+    mission: FullMissionConfig | None = None,
+    runway: RunwayGeometry | None = None,
+) -> BenchmarkController:
+    if model not in ABLATION_MODELS:
+        raise ValueError(f"Unsupported ablation model: {model}")
+    if mission is None:
+        mission = FullMissionConfig.load(
+            root / "configs/flight_tests/cykf_rwy08_full_mission/1.0.0.yaml"
+        )
+    if runway is None:
+        runway = _runway_26(mission.runway)
+    pid = ClosedLoopMissionController(mission)
+    pilot = None if model == "M0_PID" else FourAxisPilotController(_pilot_config(root, model, seed))
+    scheduler = None
+    if model in ("M3_DM_4Axis_Skilled", "M4_DM_4Axis_Novice"):
+        cfg = (
+            TacticalSchedulerConfig.skilled()
+            if model == "M3_DM_4Axis_Skilled"
+            else (TacticalSchedulerConfig.novice())
+        )
+        scheduler = TacticalModeAndAttentionScheduler(
+            cfg.model_copy(
+                update={
+                    "go_around_gate_agl_ft": 350.0,
+                    "instability_confirm_s": mission.targets.approach_instability_hold_s,
+                    "max_approach_cross_track_m": 30.0,
+                    "max_approach_sink_fpm": 500.0,
+                    "max_approach_speed_error_kt": 8.0,
+                }
+            ),
+            runway,
+        )
+    return BenchmarkController(model, pid, pilot, scheduler)
 
 
 def _trial_guidance(
@@ -858,34 +1019,12 @@ def run_trial(
     seed: int,
     dt_s: float = 0.10,
 ) -> AstTrial:
-    if model not in ABLATION_MODELS:
-        raise ValueError(f"Unsupported ablation model: {model}")
     mission = FullMissionConfig.load(
         root / "configs/flight_tests/cykf_rwy08_full_mission/1.0.0.yaml"
     )
     runway = _runway_26(mission.runway)
     plant = CoupledC172PreSimPlant(scenario, seed=seed, dt_s=dt_s, runway=runway)
-    pid = ClosedLoopMissionController(mission)
-    pilot = None if model == "M0_PID" else FourAxisPilotController(_pilot_config(root, model, seed))
-    scheduler = None
-    if model in ("M3_DM_4Axis_Skilled", "M4_DM_4Axis_Novice"):
-        cfg = (
-            TacticalSchedulerConfig.skilled()
-            if model == "M3_DM_4Axis_Skilled"
-            else (TacticalSchedulerConfig.novice())
-        )
-        scheduler = TacticalModeAndAttentionScheduler(
-            cfg.model_copy(
-                update={
-                    "go_around_gate_agl_ft": 350.0,
-                    "instability_confirm_s": mission.targets.approach_instability_hold_s,
-                    "max_approach_cross_track_m": 30.0,
-                    "max_approach_sink_fpm": 500.0,
-                    "max_approach_speed_error_kt": 8.0,
-                }
-            ),
-            runway,
-        )
+    controller = build_benchmark_controller(root, model, seed=seed, mission=mission, runway=runway)
     samples: list[AstTrialSample] = []
     rotation_started = False
     trigger_height = None
@@ -893,7 +1032,8 @@ def run_trial(
     outcome: Outcome = "time_limit"
     termination_detail = None
     reference_speed = scenario.target_ias_kt
-    wind = scenario.active_wind.nominal_right_crosswind_kt
+    # The ground preview cue saturates at 15 kt. The plant receives the full wind.
+    wind = clip(scenario.active_wind.nominal_right_crosswind_kt, 15.0)
     runway_length = runway.length_m
     for _ in range(math.ceil((scenario.duration_s + scenario.terminal_extension_s) / dt_s)):
         snapshot = plant.snapshot()
@@ -903,63 +1043,30 @@ def run_trial(
         guidance = _trial_guidance(
             plant, state, mission, rotation_started, trigger_height is not None
         )
-        directive: TacticalScheduleDirective | None = None
-        trim_step = throttle_step = 0.0
-        prior_throttle = plant.throttle
-        if pilot is None:
-            output = pid.compute(
-                guidance, snapshot, dt_s, pitch_reference_deg=guidance.target_pitch_deg
+        schedule = controller.schedule(guidance, snapshot, dt_s, wind if plant.on_ground else 0.0)
+        directive = schedule if isinstance(schedule, TacticalScheduleDirective) else None
+        try:
+            output = controller.step(
+                guidance,
+                snapshot,
+                dt_s,
+                schedule=schedule,
+                lateral_intent=LateralIntent(mode="bank_hold", bank_deg=guidance.target_roll_deg),
             )
-            throttle_step = finite_number(output.throttle, "throttle") - prior_throttle
-        else:
-            schedule: FourAxisScheduleOverride | TacticalScheduleDirective
-            if scheduler is None:
-                schedule = FourAxisScheduleOverride(
-                    crosswind_from_right_kt=wind if plant.on_ground else 0.0
-                )
-            else:
-                directive = scheduler.step(
-                    guidance,
-                    snapshot,
-                    dt_s,
-                    channel_uncertainties=pilot.channel_uncertainties,
-                    crosswind_from_right_kt=wind if plant.on_ground else 0.0,
-                )
-                schedule = directive
-            try:
-                output = pilot.step(
-                    guidance,
-                    snapshot,
-                    dt_s,
-                    schedule=schedule,
-                    lateral_intent=LateralIntent(
-                        mode="bank_hold", bank_deg=guidance.target_roll_deg
-                    ),
-                )
-            except ValueError as error:
-                if "envelope exceeded" not in str(error).lower() or not samples:
-                    raise
-                outcome = "controller_envelope_exceeded"
-                termination_detail = str(error)
-                break
-            energy = output.metadata[pilot.control_model_id]["energy"]
-            trim_step = float(energy["recommended_trim_delta_ratio"])
-            throttle_step = float(energy["throttle_step_delta"])
-            if model == "M1_Vanilla_Hess":
-                if guidance.phase is MissionPhaseState.APPROACH:
-                    throttle = max(
-                        0.0,
-                        min(
-                            1.0,
-                            guidance.target_throttle
-                            + pid.throttle.update(
-                                guidance.target_airspeed_kt - state.ias_kt,
-                                dt_s,
-                            ),
-                        ),
-                    )
-                    output = output.model_copy(update={"throttle": throttle})
-                throttle_step = finite_number(output.throttle, "throttle") - prior_throttle
+        except ValueError as error:
+            if "envelope exceeded" not in str(error).lower() or not samples:
+                raise
+            outcome = "controller_envelope_exceeded"
+            termination_detail = str(error)
+            break
+        energy = output.metadata.get("dm_4axis_spm", {}).get("energy", {})
+        trim_step = energy.get("recommended_trim_delta_ratio", 0.0)
+        force = energy.get("filtered_pitch_force_n")
+        throttle_step = (
+            finite_number(output.throttle, "throttle") - plant.throttle
+            if model in ABLATION_MODELS[:2]
+            else energy["throttle_step_delta"]
+        )
 
         triggered = directive is not None and directive.go_around_triggered
         if triggered:
@@ -979,6 +1086,7 @@ def run_trial(
                     "throttle": output.throttle,
                     "throttle_step": throttle_step,
                     "trim_step": trim_step,
+                    "filtered_pitch_force_n": force,
                     "tactical_mode": None if directive is None else directive.mode,
                     "tactical_reason": None if directive is None else directive.reason,
                     "go_around_triggered": triggered,
@@ -1044,9 +1152,7 @@ def run_trial(
         seed=seed,
         dt_s=dt_s,
         scenario_hash=scenario.configuration_hash,
-        controller_hash=pilot.config.configuration_hash
-        if pilot is not None
-        else hashlib.sha256(mission.model_dump_json().encode()).hexdigest(),
+        controller_hash=controller.configuration_hash,
         samples=tuple(samples),
         terminal_state=terminal_state,
         termination_detail=termination_detail,

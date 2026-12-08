@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from digital_pilot.ast_presim import BenchmarkController
 from digital_pilot.control.c172_ias import (
     C172_AIR_DATA_OBSERVATIONS,
     C172_STEAM_ID,
@@ -368,7 +369,9 @@ class AstExercise:
         snapshot_reader: Callable[[], Awaitable[AircraftStateSnapshot]],
         audit: Callable[[dict[str, Any]], None],
         run_id: str,
+        benchmark: BenchmarkController | None = None,
     ) -> None:
+        self.benchmark = benchmark
         self.mission = mission
         self.config = config
         self.authority = authority
@@ -778,7 +781,7 @@ class AstExercise:
         return {"surface_response": response_diff, "throttle_rpm_increase": rpm_increase}
 
     async def takeoff(self, authorization: AstAuthorization) -> dict[str, Any]:
-        controller = FourAxisPilotController(self.config)
+        controller = self.benchmark or FourAxisPilotController(self.config)
         envelope = approved_envelope(self.config)
         mission, targets = self.mission, self.mission.targets
         phase = MissionPhaseState.TAKEOFF_ROLL
@@ -925,12 +928,23 @@ class AstExercise:
                     mode="bank_hold",
                     bank_deg=initial_climb_bank_reference(mission, snapshot, cross),
                 )
+            if (
+                self.benchmark is not None
+                and self.benchmark.pilot is None
+                and lateral.bank_deg is not None
+            ):
+                guidance = guidance.model_copy(update={"target_roll_deg": lateral.bank_deg})
+            schedule = (
+                self.benchmark.schedule(guidance, snapshot, dt, right_crosswind_kt)
+                if self.benchmark is not None
+                else FourAxisScheduleOverride(crosswind_from_right_kt=right_crosswind_kt)
+            )
             output = controller.step(
                 guidance,
                 snapshot,
                 dt,
                 lateral_intent=lateral,
-                schedule=FourAxisScheduleOverride(crosswind_from_right_kt=right_crosswind_kt),
+                schedule=schedule,
             )
             decision = envelope.review(
                 FlightControlIntent(

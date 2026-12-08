@@ -13,7 +13,7 @@ from pydantic import Field, field_validator
 
 from digital_pilot.control.hess_config import HessModelManifest, HessParameters
 from digital_pilot.control.hess_core import HessPilotCore, HessRuntimeModulation, SigmaStrategy
-from digital_pilot.control.hess_yaw import hess_contract_input
+from digital_pilot.control.hess_yaw import HessYawConfig, HessYawMapping, hess_contract_input
 from digital_pilot.control.perceptual_gate import (
     CHANNELS,
     AsynchronousPerceptualGate,
@@ -27,7 +27,7 @@ from digital_pilot.control.roll_config import HessRollManifest
 from digital_pilot.control.tactical_scheduler import TacticalSchedulerConfig
 
 Proficiency = Literal["Skilled", "Novice"]
-Axis = Literal["pitch", "roll"]
+Axis = Literal["pitch", "roll", "yaw"]
 FloatArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 
@@ -128,6 +128,17 @@ def load_stability_cases(root: Path) -> dict[Axis, tuple[StabilityCase, Stabilit
     )
     roll_gain = roll.mapping.gain_ratio_per_n
     assert roll_gain is not None
+    yaw = HessYawConfig(parameters=pitch, mapping=HessYawMapping(gain_ratio_per_n=0.10, sign=1))
+    yaw_gain = yaw.mapping.gain_ratio_per_n
+    assert yaw_gain is not None
+    # Freeze track, bank and airspeed at 75 kt in the surrogate: beta = -heading.
+    # 0.23 psi'' + psi' + 2.7 psi = 21 rudder (degrees, seconds).
+    yaw_plant = LinearizedPlant(
+        axis="yaw",
+        gain=21.0 / 2.7,
+        natural_frequency_rad_s=math.sqrt(2.7 / 0.23),
+        damping_ratio=0.5 / math.sqrt(2.7 * 0.23),
+    )
     pitch_plant = LinearizedPlant(axis="pitch", gain=PITCH_GAIN_DEG_PER_RATIO)
     roll_plant = LinearizedPlant(
         axis="roll",
@@ -158,6 +169,7 @@ def load_stability_cases(root: Path) -> dict[Axis, tuple[StabilityCase, Stabilit
     return {
         "pitch": pair(pitch, pitch_plant, PITCH_MAPPING_RATIO_PER_N),
         "roll": pair(roll.parameters, roll_plant, roll_gain),
+        "yaw": pair(yaw.parameters, yaw_plant, yaw_gain),
     }
 
 
@@ -359,9 +371,10 @@ def empirical_describing_function(
     errors: dict[ChannelName, float] = dict.fromkeys(CHANNELS, 0.0)
     predictions = errors.copy()
     for index, value in enumerate(excitation):
-        errors["pitch"] = float(value)
-        predictions["pitch"] = core.last_internal_model_output
-        sensed = gate.step(errors, predictions, dt)["pitch"]
+        axis = case.plant.axis
+        errors[axis] = float(value)
+        predictions[axis] = core.last_internal_model_output
+        sensed = gate.step(errors, predictions, dt)[axis]
         force = core.step_modulated(sensed.perceived_error, dt, modulation).total_pilot_output_n
         if index >= start:
             output[index - start] = case.mapping_ratio_per_n * force
@@ -405,4 +418,117 @@ def stability_grid_sweep(
         )
         for scan in scans
         for urgency in levels
+    )
+
+
+class AlphaScanPoint(SPMContract):
+    scan_interval_s: float
+    alpha_m: float
+    skilled: LoopStabilitySummary
+    novice: LoopStabilitySummary
+
+
+BoundaryCriterion = Literal["phase_margin_deg", "closed_loop_peak_resonance_db"]
+
+
+class PioBoundaryPoint(SPMContract):
+    proficiency: Proficiency
+    criterion: BoundaryCriterion
+    scan_interval_s: float
+    alpha_m: float
+
+
+class AlphaScanSweep(SPMContract):
+    points: tuple[AlphaScanPoint, ...]
+    boundaries: tuple[PioBoundaryPoint, ...]
+
+
+def _alpha_response(case: StabilityCase, scan: float, alpha: float) -> LoopStabilitySummary:
+    params = case.parameters.model_copy(update={"alpha_m": alpha})
+    result = analyze_stability(
+        case.model_copy(update={"parameters": params, "scan_interval_s": scan})
+    )
+    margin = result.phase_margin_deg
+    return result.model_copy(
+        update={
+            "pio_susceptible": (margin is not None and margin <= 0)
+            or result.closed_loop_peak_resonance_db >= 6
+        }
+    )
+
+
+def _boundary_on_edge(
+    case: StabilityCase,
+    profile: str,
+    left: AlphaScanPoint,
+    right: AlphaScanPoint,
+    field: BoundaryCriterion,
+    level: float,
+) -> PioBoundaryPoint | None:
+    left_value = getattr(getattr(left, profile), field)
+    right_value = getattr(getattr(right, profile), field)
+    if (
+        left_value is None
+        or right_value is None
+        or (left_value - level) * (right_value - level) > 0
+    ):
+        return None
+    # Refine against the analytical response. A crossover branch jump is not a root.
+    lo, hi = 0.0, 1.0
+    for _ in range(26):
+        fraction = (lo + hi) / 2
+        ts = left.scan_interval_s + fraction * (right.scan_interval_s - left.scan_interval_s)
+        gain = left.alpha_m + fraction * (right.alpha_m - left.alpha_m)
+        value = getattr(_alpha_response(case, ts, gain), field)
+        if value is None:
+            break
+        if abs(value - level) < 1e-5:
+            return PioBoundaryPoint(
+                proficiency=case.proficiency, criterion=field, scan_interval_s=ts, alpha_m=gain
+            )
+        if (value - level) * (left_value - level) > 0:
+            lo = fraction
+        else:
+            hi = fraction
+    return None
+
+
+def alpha_scan_grid_sweep(skilled: StabilityCase, novice: StabilityCase) -> AlphaScanSweep:
+    """Find threshold contours on horizontal and vertical edges of the analytic grid."""
+    if (skilled.proficiency, novice.proficiency) != ("Skilled", "Novice") or (
+        skilled.plant != novice.plant
+    ):
+        raise ValueError("Provide a skilled/novice pair for the same plant")
+    points: dict[tuple[int, int], AlphaScanPoint] = {}
+    boundaries: set[PioBoundaryPoint] = set()
+    levels: tuple[tuple[BoundaryCriterion, float], ...] = (
+        ("phase_margin_deg", 0.0),
+        ("closed_loop_peak_resonance_db", 6.0),
+    )
+    for i in range(13):
+        for j in range(10):
+            ts, alpha = (10 + 5 * i) / 100, (60 + 5 * j) / 100
+            point = AlphaScanPoint(
+                scan_interval_s=ts,
+                alpha_m=alpha,
+                skilled=_alpha_response(skilled, ts, alpha),
+                novice=_alpha_response(novice, ts, alpha),
+            )
+            points[i, j] = point
+            for key in ((i - 1, j), (i, j - 1)):
+                if key not in points:
+                    continue
+                left = points[key]
+                for case, profile in ((skilled, "skilled"), (novice, "novice")):
+                    for field, level in levels:
+                        root = _boundary_on_edge(case, profile, left, point, field, level)
+                        if root is not None:
+                            boundaries.add(root)
+    return AlphaScanSweep(
+        points=tuple(points.values()),
+        boundaries=tuple(
+            sorted(
+                boundaries, key=lambda p: (p.proficiency, p.criterion, p.alpha_m, p.scan_interval_s)
+            )
+        ),
     )

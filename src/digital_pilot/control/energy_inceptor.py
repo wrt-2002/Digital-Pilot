@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from digital_pilot import behavior
 from digital_pilot.control.lateral_guidance import clip
@@ -36,6 +36,8 @@ class PulsedEnergyInceptorConfig(SPMContract):
     airspeed_gain_per_kt: float = Field(default=0.005, ge=0)
     minimum_quantum: float = Field(default=0.02, gt=0, le=1)
     maximum_step: float = Field(default=0.10, gt=0, le=1)
+    approach_fine_step_size: float | None = Field(default=None, gt=0, le=0.25)
+    approach_fine_band_kt: float = Field(default=4.5, ge=0)
     minimum_throttle: float = Field(default=0, ge=0, lt=1)
     maximum_throttle: float = Field(default=1, gt=0, le=1)
     underspeed_reduce_guard_kt: float = Field(default=3.0, ge=0.0)
@@ -48,6 +50,17 @@ class PulsedEnergyInceptorConfig(SPMContract):
     trim_relief_deg_per_ratio: float = Field(default=10.0, gt=0)
     airspeed_response_kt_per_ratio: float = Field(default=20.0, ge=0)
     airspeed_response_tau_s: float = Field(default=3.0, gt=0)
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_fine_step(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Archived simulator sessions fingerprint the serialized nested controller config.
+        fields: dict[str, Any] = handler(self)
+        if self.approach_fine_step_size is None and self.approach_fine_band_kt == 4.5:
+            fields.pop("approach_fine_step_size", None)
+            fields.pop("approach_fine_band_kt", None)
+        return fields
 
     @model_validator(mode="after")
     def feasible_steps(self) -> PulsedEnergyInceptorConfig:
@@ -139,13 +152,21 @@ class PulsedThrottleTrimController:
             cfg.energy_gain_per_ft * energy + cfg.airspeed_gain_per_kt * speed_error,
             cfg.maximum_step,
         )
-        if abs(demand) < cfg.minimum_quantum or (underspeed and demand < 0):
+        quantum = cfg.minimum_quantum
+        maximum_step = cfg.maximum_step
+        if (
+            regime == "APPROACH"
+            and cfg.approach_fine_step_size is not None
+            and abs(speed_error) <= cfg.approach_fine_band_kt
+        ):
+            quantum = maximum_step = min(cfg.approach_fine_step_size, cfg.minimum_quantum)
+        if abs(demand) < quantum or (underspeed and demand < 0):
             return 0.0
         quanta = min(
-            math.floor(abs(demand) / cfg.minimum_quantum + 0.5),
-            math.floor(cfg.maximum_step / cfg.minimum_quantum + 1e-12),
+            math.floor(abs(demand) / quantum + 0.5),
+            math.floor(maximum_step / quantum + 1e-12),
         )
-        delta = math.copysign(quanta * cfg.minimum_quantum, demand)
+        delta = math.copysign(quanta * quantum, demand)
         target = max(minimum, min(cfg.maximum_throttle, self._held + delta))
         applied = target - self._held
         if applied:

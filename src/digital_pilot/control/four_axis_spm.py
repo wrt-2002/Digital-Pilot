@@ -408,6 +408,12 @@ class FourAxisPilotController:
             phase,
             "GROUND_IDLE" if ground else "CRUISE",
         )
+        if (
+            regime == "STEPPED_ENERGY"
+            and phase is MissionPhaseState.APPROACH
+            and cfg.energy_config.approach_fine_step_size is not None
+        ):
+            regime = "APPROACH"
         energy = self._energy.step(
             snapshot,
             dt_s,

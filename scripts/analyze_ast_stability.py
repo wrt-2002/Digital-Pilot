@@ -13,6 +13,7 @@ from digital_pilot.control.stability_analysis import (
     Axis,
     StabilityCase,
     StabilityGridPoint,
+    alpha_scan_grid_sweep,
     analyze_stability,
     empirical_describing_function,
     frequency_grid,
@@ -39,7 +40,7 @@ def _plots(
         return False
 
     omega = frequency_grid()
-    figure, axes = plt.subplots(2, 2, figsize=(11, 6), sharex=True, layout="constrained")
+    figure, axes = plt.subplots(2, len(cases), figsize=(14, 6), sharex=True, layout="constrained")
     for column, (axis, pair) in enumerate(cases.items()):
         for case in pair:
             loop = loop_frequency_response(case, omega)
@@ -54,7 +55,7 @@ def _plots(
     plt.close(figure)
 
     figure, axes = plt.subplots(
-        2, 2, figsize=(10, 7), sharex=True, sharey=True, layout="constrained"
+        len(cases), 2, figsize=(10, 10), sharex=True, sharey=True, layout="constrained"
     )
     for row, (axis, grid) in enumerate(grids.items()):
         scans = np.unique([point.scan_interval_s for point in grid])
@@ -136,7 +137,46 @@ def main() -> None:
                 f"| {summary.closed_loop_peak_resonance_db:.2f} "
                 f"| {'yes' if summary.pio_susceptible else 'no'} |"
             )
+    alpha_grids = {axis: alpha_scan_grid_sweep(*pair) for axis, pair in cases.items()}
+    table.extend(
+        [
+            "",
+            "## Scan interval and internal-model gain",
+            "",
+            "Grid flags use PM ≤ 0° or closed-loop peak ≥ 6 dB. Nominal and urgency tables "
+            "retain the Phase 3 early-warning threshold (PM < 15° or peak > 6 dB).",
+            "",
+            "| Axis | Profile | Threshold | Scan (s) | αm |",
+            "|---|---|---|---:|---:|",
+        ]
+    )
+    for axis, sweep in alpha_grids.items():
+        for point in sweep.boundaries:
+            table.append(
+                f"| {axis} | {point.proficiency} | {point.criterion} | "
+                f"{point.scan_interval_s:.5f} | {point.alpha_m:.5f} |"
+            )
+    table.extend(
+        [
+            "",
+            "| Axis | Scan (s) | αm | Skilled PM / peak / flag | Novice PM / peak / flag |",
+            "|---|---:|---:|---|---|",
+        ]
+    )
+    for axis, sweep in alpha_grids.items():
+        for p in sweep.points:
+            cells = [
+                f"{_number(v.phase_margin_deg)} / {v.closed_loop_peak_resonance_db:.2f} / "
+                f"{v.pio_susceptible}"
+                for v in (p.skilled, p.novice)
+            ]
+            table.append(
+                f"| {axis} | {p.scan_interval_s:.2f} | {p.alpha_m:.2f} | "
+                + " | ".join(cells)
+                + " |"
+            )
     payload = {
+        "alpha_scan": {axis: grid.model_dump(mode="json") for axis, grid in alpha_grids.items()},
         "frequency_rad_s": frequency_grid().tolist(),
         "summaries": summaries,
         "grid": {
@@ -145,6 +185,11 @@ def main() -> None:
         },
         "plots_generated": _plots(output_dir, cases, grids),
         "method": {
+            "alpha_scan_flag": "phase margin <= 0 degrees or closed-loop peak >= 6 dB",
+            "yaw_plant": (
+                "75 kt airborne, frozen track, bank and throttle; "
+                "local heading / negative sideslip response"
+            ),
             "pitch_plant": "Engineering short-period approximation",
             "roll_plant": "Accepted ID04 roll-rate identification integrated to bank",
             "fft": (

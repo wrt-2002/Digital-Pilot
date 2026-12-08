@@ -52,6 +52,26 @@ def _aggregate(trials: list[AstTrial]) -> dict[str, Any]:
     metrics = [trial.metrics for trial in trials]
     return {
         "trial_count": len(metrics),
+        **{
+            key: {
+                axis: statistics.fmean(getattr(row, key)[axis] for row in metrics) for axis in AXES
+            }
+            for key in ("psd_high_freq_ratio", "dwell_median_s", "control_zero_crossing_rate_hz")
+        },
+        **{
+            key: _average([getattr(row, key) for row in metrics])
+            for key in (
+                "sideslip_rms_deg",
+                "ari_cross_correlation",
+                "ari_lag_s",
+                "trim_step_count",
+                "mean_abs_pitch_force_n",
+            )
+        },
+        "max_abs_sideslip_deg": max(
+            (r.max_abs_sideslip_deg for r in metrics if r.max_abs_sideslip_deg is not None),
+            default=None,
+        ),
         "outcomes": dict(Counter(row.outcome for row in metrics)),
         "cross_track_rmse_m": statistics.fmean(row.cross_track_rmse_m for row in metrics),
         "max_abs_cross_track_m": max(row.max_abs_cross_track_m for row in metrics),
@@ -146,6 +166,37 @@ def _table(aggregates: dict[str, dict[str, dict[str, Any]]]) -> str:
                 f"| {row['mean_throttle_discrete_step_count']:.1f} "
                 f"| {row['go_around_rate']:.0%} | {'—' if sink is None else f'{sink:.1f}'} "
                 f"| {outcomes} |"
+            )
+    lines.extend(
+        [
+            "",
+            "## 操纵纹理与跨轴协同对照表",
+            "",
+            "四轴依次为俯仰、滚转、偏航、油门。高频功率取 >1 Hz；驻留为速率低于 "
+            "0.002 ratio/s 的连续时段。ARI 正时延表示方向舵滞后。杆力为末段 20% 空中采样的"
+            "滤波杆力绝对值均值。破折号表示缺少观测。",
+            "",
+            "| 工况 | 模型 | 高频占比 | 驻留中位数 (s) | 速率零穿越 (Hz) | "
+            "侧滑 RMS / 最大 (°) | ARI 峰 / 时延 (s) | 配平次数 | 杆力 (N) |",
+            "|---|---|---|---|---|---|---|---:|---:|",
+        ]
+    )
+
+    def fmt(v: float | None) -> str:
+        return "—" if v is None else f"{v:.3f}"
+
+    for condition, models in aggregates.items():
+        for model, row in models.items():
+            vectors = [
+                " / ".join(fmt(row[k][axis]) for axis in AXES)
+                for k in ("psd_high_freq_ratio", "dwell_median_s", "control_zero_crossing_rate_hz")
+            ]
+            lines.append(
+                f"| {condition} | {model} | "
+                + " | ".join(vectors)
+                + f" | {fmt(row['sideslip_rms_deg'])} / {fmt(row['max_abs_sideslip_deg'])} | "
+                f"{fmt(row['ari_cross_correlation'])} / {fmt(row['ari_lag_s'])} | "
+                f"{fmt(row['trim_step_count'])} | {fmt(row['mean_abs_pitch_force_n'])} |"
             )
     return "\n".join(lines) + "\n"
 

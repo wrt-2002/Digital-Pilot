@@ -27,6 +27,7 @@ from digital_pilot.ast_live import (
     release_snapshot,
     runway_position,
 )
+from digital_pilot.ast_presim import ABLATION_MODELS, build_benchmark_controller
 from digital_pilot.control.c172_ias import C172_STEAM_ID
 from digital_pilot.flight_control import ControlledFlightXpcGateway, FlightControlAuthorityManager
 from digital_pilot.provenance import FlightSceneBaseline
@@ -59,8 +60,10 @@ def git_head_or_unknown() -> str:
 
 def auto_run_id(operation: AstOperation) -> str:
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-    prefix = "AST-SCENE" if operation.startswith("reset") else (
-        "AST-CAL" if operation == "calibration" else "AST-LIVE"
+    prefix = (
+        "AST-SCENE"
+        if operation.startswith("reset")
+        else ("AST-CAL" if operation == "calibration" else "AST-LIVE")
     )
     return f"{prefix}-{stamp}"
 
@@ -104,9 +107,7 @@ def build_local_authorization(run_id: str, operation: AstOperation) -> AstAuthor
         aircraft_id=C172_STEAM_ID,
         scene=scene,
     )
-    return authorization.model_copy(
-        update={"standing_instruction": authorization.expected_text}
-    )
+    return authorization.model_copy(update={"standing_instruction": authorization.expected_text})
 
 
 def resolve_operation(args: argparse.Namespace) -> tuple[AstOperation, ApproachId | None]:
@@ -136,6 +137,18 @@ async def run(args: argparse.Namespace) -> int:
     reader = ReadOnlyXpcGateway(timeout_s=0.20, connection_attempts=1)
     adapter = AircraftAdapter(package, reader, observation_datarefs=OBSERVATIONS)
     mission, config = load_mission(ROOT), load_controller(ROOT)
+    benchmark = (
+        build_benchmark_controller(ROOT, args.model, mission=mission, runway=mission.runway)
+        if args.benchmark_profile
+        else None
+    )
+    provenance = {
+        "model_id": args.model,
+        "controller_profile": "phase5_benchmark" if benchmark else "legacy_desktop",
+        "controller_sha256": benchmark.configuration_hash
+        if benchmark
+        else config.configuration_hash,
+    }
     initial = await adapter.read_snapshot()
     start_state = await release_snapshot(reader)
 
@@ -146,7 +159,7 @@ async def run(args: argparse.Namespace) -> int:
                     "status": "PASS",
                     "simulator_writes": 0,
                     "git_commit_sha": git_head_or_unknown(),
-                    "controller_sha256": config.configuration_hash,
+                    **provenance,
                     "runway_along_cross_m": runway_position(mission, initial),
                     "observed": start_state,
                 },
@@ -169,7 +182,7 @@ async def run(args: argparse.Namespace) -> int:
             "run_id": run_id,
             "operation": operation,
             "git_commit_sha": git_head_or_unknown(),
-            "controller_sha256": config.configuration_hash,
+            **provenance,
             "started_at_utc": authorization.received_at.isoformat(),
             "initial_snapshot": initial.model_dump(mode="json"),
         },
@@ -179,18 +192,34 @@ async def run(args: argparse.Namespace) -> int:
     with audit_path.open("w", encoding="utf-8", newline="\n") as stream:
 
         def audit(event: dict[str, Any]) -> None:
-            stream.write(json.dumps(event, allow_nan=False, ensure_ascii=False) + "\n")
+            stream.write(
+                json.dumps({**event, "model_id": args.model}, allow_nan=False, ensure_ascii=False)
+                + "\n"
+            )
             stream.flush()
 
         authority = FlightControlAuthorityManager()
         gateway = ControlledFlightXpcGateway(authority.manager_id, timeout_s=0.20)
         exercise = AstExercise(
-            mission, config, authority, gateway, reader, adapter.read_snapshot, audit, run_id
+            mission,
+            config,
+            authority,
+            gateway,
+            reader,
+            adapter.read_snapshot,
+            audit,
+            run_id,
+            benchmark=benchmark,
         )
         exercise.latest_snapshot = initial
-        audit({"event": "started", "run_id": run_id, "operation": operation})
+        audit({"event": "started", "run_id": run_id, "operation": operation, **provenance})
         authority.request_lease(authorization, "G12", ttl_s=600, max_writes=4000)
-        report: dict[str, Any] = {"run_id": run_id, "operation": operation, "status": "FAIL"}
+        report: dict[str, Any] = {
+            **provenance,
+            "run_id": run_id,
+            "operation": operation,
+            "status": "FAIL",
+        }
         try:
             if args.setup_approach and scenario is not None:
                 report["measurements"] = await prepare_approach(
@@ -241,8 +270,22 @@ async def run(args: argparse.Namespace) -> int:
     return 0 if report["status"] == "PASS" else 1
 
 
-def main() -> int:
+class SelectBenchmark(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.model = values
+        namespace.benchmark_profile = True
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.set_defaults(benchmark_profile=False)
+    parser.add_argument(
+        "--model",
+        choices=ABLATION_MODELS,
+        action=SelectBenchmark,
+        default="M3_DM_4Axis_Skilled",
+        help="Select the matched offline benchmark profile (omission preserves desktop tuning)",
+    )
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--preflight", action="store_true", help="Read-only XPC connection check")
     modes.add_argument("--execute-1a", action="store_true", help="Run 1A calm takeoff")
@@ -278,7 +321,11 @@ def main() -> int:
         default=None,
         help="Optional run identifier (auto-generated from UTC timestamp if omitted)",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
     try:
         return asyncio.run(run(args))
     except (PermissionError, ValueError, OSError, RuntimeError) as error:
