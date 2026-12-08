@@ -5,7 +5,13 @@ from __future__ import annotations
 import math
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from digital_pilot import behavior
 from digital_pilot.control.c172_ias import IAS, ast_control_ias
@@ -71,6 +77,7 @@ class FourAxisSPMConfig(SPMContract):
     turn_lift_gain_deg_per_g: float = Field(default=5.345, ge=0, le=30)
     flare_reference_agl_ft: float = Field(default=20, gt=2, le=80)
     flare_preview_pitch_deg: float = Field(default=4.5, ge=0, le=15)
+    flare_rate_preview_s: float | None = Field(default=None, gt=0)
     flare_height_tau_s: float = Field(default=2.0, gt=0)
     rotation_preview_pitch_deg: float = Field(default=2.0, ge=0, le=15)
     rotation_preview_hold_agl_ft: float = Field(default=25.0, ge=0, le=100)
@@ -82,6 +89,14 @@ class FourAxisSPMConfig(SPMContract):
     yaw_config: HessYawConfig
     energy_config: PulsedEnergyInceptorConfig
     perceptual_gate: PerceptualGateConfig
+
+    @model_serializer(mode="wrap")
+    def serialize_config(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Archived desktop profiles fingerprint the serialized config.
+        fields: dict[str, Any] = handler(self)
+        if self.flare_rate_preview_s is None:
+            fields.pop("flare_rate_preview_s", None)
+        return fields
 
     @field_validator("pitch_parameters", mode="before")
     @classmethod
@@ -157,6 +172,7 @@ class FourAxisPilotController:
         self._lateral = LateralGuidance(cfg.roll_manifest.guidance)
         self._previous: AircraftStateSnapshot | None = None
         self._pitch_reference: float | None = None
+        self._flare_preview_reference: float | None = None
         self._rotation_at_liftoff_deg = 0.0
         self._initial_climb_highest_agl_ft = 0.0
         self._channel_uncertainties: dict[ChannelName, float] = {}
@@ -165,6 +181,20 @@ class FourAxisPilotController:
     def channel_uncertainties(self) -> dict[ChannelName, float]:
         """Uncertainty from the last delivered samples, for the next tactical update."""
         return self._channel_uncertainties.copy()
+
+    def _reference_rate(self, reference: float, dt_s: float, flare_horizon: float | None) -> float:
+        previous = self._pitch_reference if self._pitch_reference is not None else reference
+        if flare_horizon is None:
+            self._flare_preview_reference = None
+            return (reference - previous) / dt_s
+
+        # Seed roundout from the preceding approach reference. The exact first-order
+        # increment spreads a target step over physical time instead of a single frame.
+        if self._flare_preview_reference is not None:
+            previous = self._flare_preview_reference
+        change = -math.expm1(-dt_s / flare_horizon) * (reference - previous)
+        self._flare_preview_reference = previous + change
+        return change / dt_s
 
     def _nominal_lateral(
         self, guidance: MissionGuidance, ground: bool, target_heading: float
@@ -326,11 +356,13 @@ class FourAxisPilotController:
             resolved_flare=resolved_flare,
         )
         reference = preview["reference_deg"]
-        pitch_rate = (
-            0.0 if self._pitch_reference is None else (reference - self._pitch_reference) / dt_s
+        flare_horizon = (
+            cfg.flare_rate_preview_s
+            if resolved_flare and phase is MissionPhaseState.FLARE
+            else None
         )
-        # In flare the feedback loop can ease the nose down as sink is arrested.
-        # A falling reference must not also add a proactive nose-down command.
+        pitch_rate = self._reference_rate(reference, dt_s, flare_horizon)
+        # A falling flare reference can relax the feedback force without a nose-down preview.
         if resolved_flare:
             pitch_rate = max(0.0, pitch_rate)
         raw: dict[ChannelName, float] = {
@@ -365,15 +397,22 @@ class FourAxisPilotController:
             q_scale = min(2.0, max(0.5, (cfg.dynamic_pressure_reference_kt / max(ias, 1)) ** 2))
         # Preview is an equivalent force from reference rate. Bias is independent of q.
         pitch_gain = pitch_map.pitch_gain_ratio_per_n * q_scale
-        pitch_ff = (
+        preview_gain = (
             pitch_map.pitch_sign
             * pitch_gain
             * cfg.pitch_parameters.ke
-            * cfg.pitch_preview_gain
-            * pitch_rate
+            * (cfg.pitch_preview_gain if flare_horizon is None else flare_horizon)
         )
+        pitch_ff = preview_gain * pitch_rate
+        pitch_preview = pitch_ff
+        if flare_horizon is not None:
+            # Angular motion is available between visual scans. Counter it on the same
+            # preview horizon, before the common stick rate and acceleration limits.
+            rate_damping = -preview_gain * number(snapshot, "rates.pitch_deg_s")
+            pitch_trace["rate_damping"] = rate_damping
+            pitch_preview += rate_damping
         pitch = self._stick_pitch.step(
-            pitch_ff
+            pitch_preview
             + mapped_force(
                 pitch_force,
                 pitch_gain,

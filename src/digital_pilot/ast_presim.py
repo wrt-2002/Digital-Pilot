@@ -813,6 +813,7 @@ def _pilot_config(root: Path, model: ModelId, seed: int) -> FourAxisSPMConfig:
         pitch_preview_gain=0.35 * preview,
         rotation_preview_pitch_deg=2.0 * preview,
         flare_preview_pitch_deg=4.5 * preview,
+        flare_rate_preview_s=0.35 if model == "M3_DM_4Axis_Skilled" else None,
         turn_lift_gain_deg_per_g=5.345 * preview,
         roll_preview_gain_s=0.25 * preview,
     )

@@ -11,7 +11,13 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from digital_pilot.ast_presim import ABLATION_MODELS, AXES, load_benchmark_scenarios, run_trial
+from digital_pilot.ast_presim import (
+    ABLATION_MODELS,
+    AXES,
+    SEEDS,
+    load_benchmark_scenarios,
+    run_trial,
+)
 from digital_pilot.control.energy_inceptor import PulsedEnergyInceptorConfig
 from digital_pilot.control.stability_analysis import load_stability_cases
 
@@ -77,6 +83,19 @@ def test_trial_texture_and_2a_accuracy():
     assert m.max_abs_sideslip_deg >= m.sideslip_rms_deg >= 0
     assert m.trim_step_count == sum(bool(s.trim_step) for s in trial.samples)
     assert m.mean_abs_pitch_force_n >= 0
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("dt_s", (0.02, 0.10), ids=("50Hz", "10Hz"))
+def test_recoverable_2b_flare_touchdown_margin(dt_s, seed):
+    scenario = next(s for s in load_benchmark_scenarios(ROOT) if s.condition == "2B/recoverable")
+    trial = run_trial(ROOT, scenario, "M3_DM_4Axis_Skilled", seed=seed, dt_s=dt_s)
+    assert "FLARE_DECRAB_PREVIEW" in trial.metrics.tactical_modes
+    assert trial.metrics.outcome == "landed"
+    assert trial.terminal_state.on_ground
+    assert trial.metrics.touchdown_sink_fpm is not None
+    # Keep 50 ft/min of regression headroom below the operational acceptance threshold.
+    assert 0 < trial.metrics.touchdown_sink_fpm < 350
 
 
 def test_wind_cli_small_grid(tmp_path):
