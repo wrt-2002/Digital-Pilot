@@ -87,7 +87,27 @@ def test_trial_texture_and_2a_accuracy():
 
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("dt_s", (0.02, 0.10), ids=("50Hz", "10Hz"))
-def test_recoverable_2b_flare_touchdown_margin(dt_s, seed):
+@pytest.mark.parametrize("staggered", (False, True), ids=("nominal", "staggered"))
+def test_recoverable_2b_flare_touchdown_margin(dt_s, seed, staggered, monkeypatch):
+    from digital_pilot import ast_presim
+
+    nominal_config = ast_presim._pilot_config
+
+    def staggered_config(*args):
+        config = nominal_config(*args)
+        gate = config.perceptual_gate
+        channels = {
+            name: channel.model_copy(update={"initial_phase_offset_s": offset})
+            for (name, channel), offset in zip(
+                gate.channels.items(), (0.00, 0.06, 0.12, 0.18), strict=True
+            )
+        }
+        return config.model_copy(
+            update={"perceptual_gate": gate.model_copy(update={"channels": channels})}
+        )
+
+    if staggered:
+        monkeypatch.setattr(ast_presim, "_pilot_config", staggered_config)
     scenario = next(s for s in load_benchmark_scenarios(ROOT) if s.condition == "2B/recoverable")
     trial = run_trial(ROOT, scenario, "M3_DM_4Axis_Skilled", seed=seed, dt_s=dt_s)
     assert "FLARE_DECRAB_PREVIEW" in trial.metrics.tactical_modes
@@ -135,7 +155,7 @@ def test_live_cli_and_factory():
         fingerprints.add(controller.configuration_hash)
         assert (controller.pilot is None) == (model == "M0_PID")
         assert (controller.scheduler is not None) == model.startswith(("M3", "M4"))
-    assert len(fingerprints) == 5
+    assert len(fingerprints) == len(ABLATION_MODELS) == 7
 
 
 def test_optional_figure_dependency(tmp_path, monkeypatch, capsys):
@@ -252,3 +272,64 @@ def test_paper_psd_frequency_and_units():
     hz, density = welch(np.sin(2 * np.pi * 3 * t), 1 / 16)
     assert hz[np.argmax(density)] == pytest.approx(3)
     assert density.sum() * (hz[1] - hz[0]) == pytest.approx(0.5, rel=1e-4)
+
+
+def test_table_vi_measured_approach_metrics_and_terminal_gate(tmp_path):
+    import hashlib
+
+    from digital_pilot.ast_flight_metrics import read_flight_metrics
+    from digital_pilot.ast_presim import CYKF_26
+
+    path = tmp_path / "flight.jsonl"
+    rows = [
+        {"event": "started", "operation": "2B_LANDING", "run_id": "a"},
+        {"event": "write_sent", "phase": "APPROACH_ARMING"},
+    ]
+    for i, (cross, speed, q) in enumerate([(3, 62, -2), (0, 65, 0), (-4, 69, 3)]):
+        lat, lon = CYKF_26.from_runway_frame(i * 10, cross)
+        rows.append(
+            {
+                "event": "observation",
+                "snapshot": {
+                    "sequence": i,
+                    "signals": {
+                        "rates.pitch_deg_s": q,
+                        "position.latitude_deg": lat,
+                        "position.longitude_deg": lon,
+                        "airspeed.indicated_kt": speed,
+                        "simulator.time_s": i / 10,
+                        "airframe.on_ground": i == 2,
+                        "aero.sideslip_deg": 0,
+                        "vertical_speed.fpm": -200,
+                    },
+                },
+            }
+        )
+        if i < 2:
+            cmd = dict(phase="APPROACH", snapshot_sequence=i, command=[0.1 * i, 0, 0, 0.4])
+            rows.extend([dict(event="write_intent", **cmd), dict(event="write_sent", **cmd)])
+    path.write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+    report = {
+        "status": "PASS",
+        "run_id": "a",
+        "measurements": {"touchdown_sink_fpm": 200},
+        "audit_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    (tmp_path / "report.json").write_text(json.dumps(report), encoding="utf8")
+    metrics = read_flight_metrics(path)
+    assert metrics.observation_count == 3 and metrics.sample_count == 2
+    assert metrics.pitch_rate_rms_deg_s == pytest.approx((13 / 3) ** 0.5)
+    assert metrics.cross_track_rmse_m == pytest.approx((25 / 3) ** 0.5)
+    assert metrics.ias_rmse_kt == pytest.approx((25 / 3) ** 0.5)
+    assert metrics.pitch_high_freq_ratio == 1
+    assert metrics.high_freq_ratio_by_axis == dict(pitch=1, roll=0, yaw=0, throttle=0)
+    assert metrics.touchdown_sink_fpm == 200 and metrics.terminal_gate == "PASS"
+    report.update(status="FAIL", error="outside landing corridor", measurements={})
+    (tmp_path / "report.json").write_text(json.dumps(report), encoding="utf8")
+    failed = read_flight_metrics(path)
+    assert failed.terminal_gate == "FAIL" and failed.terminal_reason == report["error"]
+    assert failed.touchdown_sink_fpm == 200
+    report["audit_sha256"] = "0" * 64
+    (tmp_path / "report.json").write_text(json.dumps(report), encoding="utf8")
+    with pytest.raises(ValueError, match="does not match"):
+        read_flight_metrics(path)

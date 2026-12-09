@@ -412,3 +412,124 @@ def test_control_import_boundary() -> None:
                 or name.startswith(("digital_pilot.simulator", "digital_pilot.flight_control"))
                 for name in modules
             ), path
+
+
+@pytest.mark.parametrize("airspeed,agl", [(48.0, 9.0), (49.27, 9.24), (50.0, 12.0)])
+def test_established_flare_can_slow_before_contact(airspeed, agl):
+    from digital_pilot.ast_presim import build_benchmark_controller
+
+    scheduler = build_benchmark_controller(ROOT, "M3_DM_4Axis_Skilled").scheduler
+    guidance = approach()
+    scheduler.step(guidance, observation(agl=25.0), 0.1)
+    state = observation(
+        agl=agl, **{"airspeed.indicated_kt": airspeed, "vertical_speed.fpm": -200.0}
+    )
+    for _ in range(30):
+        assert scheduler.step(guidance, state, 0.1).mode is TacticalControlMode.FLARE_DECRAB_PREVIEW
+
+
+@pytest.mark.parametrize(
+    "agl,ias,vsi,reason",
+    [
+        (22, 49, -200, "airspeed"),
+        (100, 49, -200, "airspeed"),
+        (10, 43, -200, "airspeed"),
+        (10, 74, -200, "airspeed"),
+        (10, 49, -650, "sink_rate"),
+        (10, 49, 100, "airspeed"),
+    ],
+)
+def test_flare_instability_protections(agl, ias, vsi, reason):
+    from digital_pilot.ast_presim import build_benchmark_controller
+
+    scheduler = build_benchmark_controller(ROOT, "M3_DM_4Axis_Skilled").scheduler
+    guidance = approach()
+    scheduler.step(guidance, observation(agl=25.0), 0.1)
+    state = observation(agl=agl, **{"airspeed.indicated_kt": ias, "vertical_speed.fpm": vsi})
+    for _ in range(30):
+        directive = scheduler.step(guidance, state, 0.1)
+    assert directive.mode is TacticalControlMode.PROACTIVE_GO_AROUND
+    assert reason in directive.reason
+
+
+@pytest.mark.parametrize("case", ["2A", "2B_LANDING"])
+def test_pid_approach_commands_fit_approved_envelope(case):
+    from digital_pilot.ast_approach import SCENARIOS
+    from digital_pilot.ast_live import approved_envelope
+    from digital_pilot.ast_presim import AXES, build_benchmark_controller
+
+    scenario = SCENARIOS[case]
+    controller = build_benchmark_controller(ROOT, "M0_PID")
+    bands = approved_envelope(load_controller(ROOT)).output_bands
+    previous = dict.fromkeys(AXES, 0.0)
+    previous["throttle"] = scenario.initial_throttle
+    for i in range(60):
+        dt = (0.02, 0.09, 0.11)[i % 3]
+        sign = 1 if i < 30 else -1
+        phase = MissionPhaseState.APPROACH if i < 40 else MissionPhaseState.FLARE
+        guidance = approach(phase).model_copy(
+            update={
+                "target_roll_deg": sign * 16,
+                "target_pitch_deg": sign * 8,
+                "target_throttle": scenario.initial_throttle if i < 40 else 0.0,
+            }
+        )
+        state = observation(
+            i,
+            cross=scenario.initial_cross_m,
+            **{
+                "engine.throttle_ratio": previous["throttle"],
+                "airspeed.indicated_kt": scenario.initial_ias_kt,
+                "navigation.heading_deg": 205.0,
+            },
+        )
+        schedule = controller.schedule(guidance, state, dt, 0)
+        output = controller.step(guidance, state, dt, schedule=schedule)
+        for axis, band in bands.items():
+            actual = getattr(output, axis)
+            assert band.minimum <= actual <= band.maximum
+            assert abs(actual - previous[axis]) <= band.max_rate_per_s * dt
+            previous[axis] = actual
+
+
+def test_table_vi_variants_change_one_mechanism():
+    from digital_pilot.ast_presim import build_benchmark_controller
+    from digital_pilot.control.perceptual_gate import CHANNELS, AsynchronousPerceptualGate
+
+    skilled, fixed, hold = [
+        build_benchmark_controller(ROOT, model)
+        for model in ("M3_DM_4Axis_Skilled", "M3_Fixed_DeltaT", "M3_Hold_Only")
+    ]
+    assert skilled.pilot.config == fixed.pilot.config
+    assert skilled.scheduler.config == hold.scheduler.config
+    assert fixed.scheduler.config.model_copy(update={"dynamic_scan_intervals": True}) == (
+        skilled.scheduler.config
+    )
+    assert (
+        hold.pilot.config.model_copy(
+            update={
+                "perceptual_gate": skilled.pilot.config.perceptual_gate,
+            }
+        )
+        == skilled.pilot.config
+    )
+    for channel in CHANNELS:
+        orig = skilled.pilot.config.perceptual_gate.channels[channel]
+        assert hold.pilot.config.perceptual_gate.channels[channel] == orig.model_copy(
+            update={"extrapolation_weight": 0.0}
+        )
+    guidance, state = approach(), observation(cross=120)
+    nominal, fixed_scan, hold_scan = [
+        c.schedule(guidance, state, 0.1, 0) for c in (skilled, fixed, hold)
+    ]
+    assert nominal == hold_scan
+    assert fixed_scan.mode == nominal.mode is TacticalControlMode.ENERGY_RECOVERY_INTERCEPT
+    assert fixed_scan.modulation == nominal.modulation != HessRuntimeModulation()
+    assert set(fixed_scan.scan_intervals_s.values()) == {fixed.scheduler.config.base_scan_s}
+    assert fixed_scan.scan_intervals_s != nominal.scan_intervals_s
+    for c in (skilled, fixed, hold):
+        gate = AsynchronousPerceptualGate(c.pilot.config.perceptual_gate)
+        first = gate.step(dict.fromkeys(CHANNELS, 3), dict.fromkeys(CHANNELS, 0), 0.01)
+        blind = gate.step(dict.fromkeys(CHANNELS, 6), dict.fromkeys(CHANNELS, 1), 0.01)
+        assert not blind["pitch"].refreshed
+        assert (blind["pitch"].perceived_error == first["pitch"].perceived_error) == (c is hold)

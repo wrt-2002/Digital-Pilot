@@ -9,7 +9,13 @@ from concurrent.futures import ProcessPoolExecutor
 from itertools import product
 from pathlib import Path
 
-from digital_pilot.ast_presim import ABLATION_MODELS, FIDELITY, SEEDS, load_benchmark_scenarios
+from digital_pilot.ast_presim import (
+    ABLATION_MODELS,
+    COMPARISON_MODELS,
+    FIDELITY,
+    SEEDS,
+    load_benchmark_scenarios,
+)
 from digital_pilot.ast_wind_envelope import evaluate_wind_cell
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +27,7 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=2)
     parser.add_argument("--crosswind", nargs="+", type=float, default=[0, 4, 8, 12, 16])
     parser.add_argument("--gust", nargs="+", type=float, default=[0, 3, 6, 9])
-    parser.add_argument("--models", nargs="+", choices=ABLATION_MODELS, default=ABLATION_MODELS)
+    parser.add_argument("--models", nargs="+", choices=ABLATION_MODELS, default=COMPARISON_MODELS)
     parser.add_argument("--workers", type=int, default=min(6, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.seeds <= 0 or args.workers <= 0:

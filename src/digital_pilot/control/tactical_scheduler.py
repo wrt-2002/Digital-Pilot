@@ -115,6 +115,7 @@ class TacticalSchedulerConfig(SPMContract):
     go_around_speed_kt: Positive = 75.0
     go_around_pitch_deg: float = Field(default=7.5, gt=0, le=12)
     flare_entry_agl_ft: Positive = 28.0
+    flare_commit_agl_ft: Positive | None = None
     flare_speed_reduction_kt: float = Field(default=10.0, ge=0.0, le=20.0)
     energy_recovery_enter_ft: Positive = 80.0
     energy_recovery_exit_ft: Positive = 40.0
@@ -127,6 +128,7 @@ class TacticalSchedulerConfig(SPMContract):
     cross_track_norm_m: Positive = 80.0
     airspeed_norm_kt: Positive = 15.0
     sideslip_norm_deg: Positive = 6.0
+    dynamic_scan_intervals: bool = True
     base_scan_s: Positive = 0.22
     min_scan_s: Positive = 0.06
     max_scan_s: Positive = 0.80
@@ -146,6 +148,10 @@ class TacticalSchedulerConfig(SPMContract):
         if not (
             self.energy_recovery_exit_ft < self.energy_recovery_enter_ft
             and self.intercept_offset_exit_m < self.intercept_offset_enter_m
+            and (
+                self.flare_commit_agl_ft is None
+                or self.flare_commit_agl_ft < self.flare_entry_agl_ft
+            )
             and self.flare_entry_agl_ft < self.go_around_gate_agl_ft
             and self.min_scan_s <= self.base_scan_s <= self.max_scan_s
         ):
@@ -326,11 +332,24 @@ class TacticalModeAndAttentionScheduler:
         distribution = finite_number(height_error - kinetic, "energy distribution error")
         instability: tuple[str, ...] = ()
         if not ground and phase in _APPROACH_PHASES and agl <= cfg.go_around_gate_agl_ft:
+            # An established flare may decelerate below its tracking target during roundout.
+            # The C172 approach IAS floor, touchdown sink limit and overspeed still apply.
+            settling = (
+                self._mode is TacticalControlMode.FLARE_DECRAB_PREVIEW
+                and flare_requested
+                and cfg.flare_commit_agl_ft is not None
+                and 0 <= agl <= cfg.flare_commit_agl_ft
+                and ias >= 45.0
+                and -min(400.0, cfg.max_approach_sink_fpm) < vsi <= 0.0
+            )
+            unstable_speed = speed_error < -cfg.max_approach_speed_error_kt or (
+                speed_error > cfg.max_approach_speed_error_kt and not settling
+            )
             instability = tuple(
                 name
                 for name, exceeds in (
                     ("cross_track", abs(cross) > cfg.max_approach_cross_track_m),
-                    ("airspeed", abs(speed_error) > cfg.max_approach_speed_error_kt),
+                    ("airspeed", unstable_speed),
                     ("sink_rate", vsi < -cfg.max_approach_sink_fpm),
                     ("bank", abs(bank) > cfg.max_approach_bank_deg),
                 )
@@ -475,7 +494,11 @@ class TacticalModeAndAttentionScheduler:
                     pitch = max(0.0, pitch)
 
         u = self._urgency
-        intervals = self._scan_intervals(selected, uncertainties) if cfg.enabled else {}
+        intervals = (
+            self._scan_intervals(selected, uncertainties)
+            if cfg.enabled and cfg.dynamic_scan_intervals
+            else {}
+        )
         modulation = (
             HessRuntimeModulation(
                 ke_multiplier=1 + cfg.ke_urgency_gain * u,

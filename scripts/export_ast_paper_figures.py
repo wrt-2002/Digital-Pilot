@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from digital_pilot.ast_flight_metrics import read_flight_metrics
-from digital_pilot.ast_presim import ABLATION_MODELS, AXES
+from digital_pilot.ast_presim import AXES, COMPARISON_MODELS
 from digital_pilot.control.stability_analysis import StabilityCase, loop_frequency_response
 
 
@@ -118,7 +118,7 @@ def welch_density(values, dt, nfft=256):
 
 def texture(plt, ablation, directory):
     fig, panels = plt.subplots(2, 4, figsize=(14, 6), layout="constrained")
-    for model in ABLATION_MODELS:
+    for model in COMPARISON_MODELS:
         trials = [t for t in ablation["trials"] if t["model"] == model and t["condition"] == "2A"]
         traces = []
         for trial in trials:

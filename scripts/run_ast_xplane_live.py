@@ -284,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=ABLATION_MODELS,
         action=SelectBenchmark,
         default="M3_DM_4Axis_Skilled",
-        help="Select the matched offline benchmark profile (omission preserves desktop tuning)",
+        help="Select a benchmark, including M3_Fixed_DeltaT and M3_Hold_Only for Table VI",
     )
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--preflight", action="store_true", help="Read-only XPC connection check")

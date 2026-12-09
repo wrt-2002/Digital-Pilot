@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from digital_pilot.ast_presim import (
-    ABLATION_MODELS,
     AXES,
+    COMPARISON_MODELS,
     FIDELITY,
     SEEDS,
     AstTrial,
@@ -122,7 +122,7 @@ def _plots(
     plt.close(figure)
     figure, axes = plt.subplots(figsize=(9, 4.5), layout="constrained")
     conditions = list(aggregates)
-    for index, model in enumerate(ABLATION_MODELS):
+    for index, model in enumerate(COMPARISON_MODELS):
         x = [position + 0.16 * (index - 2) for position in range(len(conditions))]
         axes.bar(
             x,
@@ -222,7 +222,7 @@ def main() -> None:
     for scenario in scenarios:
         trials = {
             model: [run_trial(ROOT, scenario, model, seed=seed, dt_s=args.dt) for seed in seeds]
-            for model in ABLATION_MODELS
+            for model in COMPARISON_MODELS
         }
         condition = scenario.condition
         aggregates[condition] = {model: _aggregate(rows) for model, rows in trials.items()}

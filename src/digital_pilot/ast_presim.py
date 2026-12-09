@@ -78,6 +78,8 @@ ModelId = Literal[
     "M2_PISPM_NoScheduler",
     "M3_DM_4Axis_Skilled",
     "M4_DM_4Axis_Novice",
+    "M3_Fixed_DeltaT",
+    "M3_Hold_Only",
 ]
 Outcome = Literal[
     "climb_complete",
@@ -89,13 +91,23 @@ Outcome = Literal[
     "controller_envelope_exceeded",
     "time_limit",
 ]
-ABLATION_MODELS: tuple[ModelId, ...] = (
+COMPARISON_MODELS: tuple[ModelId, ...] = (
     "M0_PID",
     "M1_Vanilla_Hess",
     "M2_PISPM_NoScheduler",
     "M3_DM_4Axis_Skilled",
     "M4_DM_4Axis_Novice",
 )
+SKILLED_MODELS = ("M3_DM_4Axis_Skilled", "M3_Fixed_DeltaT", "M3_Hold_Only")
+ABLATION_MODELS: tuple[ModelId, ...] = (*COMPARISON_MODELS, "M3_Fixed_DeltaT", "M3_Hold_Only")
+
+# Command magnitude and slew (ratio/s) at the C172 desktop approach interface.
+PID_APPROACH_LIMITS = {
+    "pitch": (0.30, 0.35),
+    "roll": (0.18, 0.40),
+    "yaw": (0.50, 0.50),
+    "throttle": (1.0, 0.80),
+}
 SEEDS = (10, 21, 32, 43, 54)
 BENCHMARK_FILES = (
     "1a_calm_takeoff.yaml",
@@ -768,14 +780,15 @@ def _pilot_config(root: Path, model: ModelId, seed: int) -> FourAxisSPMConfig:
         1.2 if novice else 0.35,
         0.25,
     )
+    fine_throttle = model == "M2_PISPM_NoScheduler" or model in SKILLED_MODELS
     energy = PulsedEnergyInceptorConfig(
         refractory_s=4.0 if novice else 2.0,
         energy_trigger_ft=25.0 if novice else 10.0,
         energy_gain_per_ft=0.0 if vanilla else 0.00070,
         airspeed_gain_per_kt=0.0 if vanilla else 0.006,
         minimum_quantum=0.03,
-        approach_fine_step_size=0.02 if model in ABLATION_MODELS[2:4] else None,
-        approach_minimum_throttle=0.30 if model in ABLATION_MODELS[2:4] else 0.20,
+        approach_fine_step_size=0.02 if fine_throttle else None,
+        approach_minimum_throttle=0.30 if fine_throttle else 0.20,
         trim_threshold_n=1000.0 if vanilla else 1.0,
     )
     return FourAxisSPMConfig(
@@ -806,6 +819,7 @@ def _pilot_config(root: Path, model: ModelId, seed: int) -> FourAxisSPMConfig:
                 channel: PerceptualChannelConfig(
                     deadband=0.0 if vanilla else deadband,
                     base_scan_interval_s=cfg.base_scan_s,
+                    **({"extrapolation_weight": 0.0} if model == "M3_Hold_Only" else {}),
                 )
                 for channel, deadband in zip(CHANNELS, channel_deadbands, strict=True)
             },
@@ -813,7 +827,7 @@ def _pilot_config(root: Path, model: ModelId, seed: int) -> FourAxisSPMConfig:
         pitch_preview_gain=0.35 * preview,
         rotation_preview_pitch_deg=2.0 * preview,
         flare_preview_pitch_deg=4.5 * preview,
-        flare_rate_preview_s=0.35 if model == "M3_DM_4Axis_Skilled" else None,
+        flare_rate_preview_s=0.35 if model in SKILLED_MODELS else None,
         turn_lift_gain_deg_per_g=5.345 * preview,
         roll_preview_gain_s=0.25 * preview,
     )
@@ -830,6 +844,7 @@ class BenchmarkController:
         scheduler: TacticalModeAndAttentionScheduler | None,
     ) -> None:
         self.model, self.pid, self.pilot, self.scheduler = model, pid, pilot, scheduler
+        self._last_pid_command: ControlOutput | None = None
 
     @property
     def configuration_hash(self) -> str:
@@ -839,6 +854,8 @@ class BenchmarkController:
             "pilot": self.pilot.config.configuration_hash if self.pilot else None,
             "scheduler": self.scheduler.config.configuration_hash if self.scheduler else None,
         }
+        if self.model == "M0_PID":
+            payload["approach_output_limits"] = PID_APPROACH_LIMITS
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
     def schedule(
@@ -864,9 +881,28 @@ class BenchmarkController:
         lateral_intent: LateralIntent | None = None,
     ) -> ControlOutput:
         if self.pilot is None:
-            return self.pid.compute(
+            command = self.pid.compute(
                 guidance, snapshot, dt_s, pitch_reference_deg=guidance.target_pitch_deg
             )
+            if guidance.phase in (MissionPhaseState.APPROACH, MissionPhaseState.FLARE):
+                bounded = {}
+                for axis, (limit, slew) in PID_APPROACH_LIMITS.items():
+                    demand = finite_number(getattr(command, axis), axis)
+                    previous = 0.0
+                    if self._last_pid_command is not None:
+                        previous = finite_number(getattr(self._last_pid_command, axis), axis)
+                    elif axis == "throttle":
+                        previous = finite_number(snapshot.signals["engine.throttle_ratio"], axis)
+                    lower = 0.0 if axis == "throttle" else -limit
+                    bounded[axis] = max(
+                        lower, min(limit, previous + clip(demand - previous, slew * dt_s))
+                    )
+                command = command.model_copy(update=bounded)
+                # Keep the attitude PIDs' rate limiters anchored to the applied demand.
+                self.pid.pitch.previous_output = bounded["pitch"]
+                self.pid.roll.previous_output = bounded["roll"]
+            self._last_pid_command = command
+            return command
         output = self.pilot.step(
             guidance, snapshot, dt_s, schedule=schedule, lateral_intent=lateral_intent
         )
@@ -898,16 +934,18 @@ def build_benchmark_controller(
     pid = ClosedLoopMissionController(mission)
     pilot = None if model == "M0_PID" else FourAxisPilotController(_pilot_config(root, model, seed))
     scheduler = None
-    if model in ("M3_DM_4Axis_Skilled", "M4_DM_4Axis_Novice"):
+    if model in SKILLED_MODELS or model == "M4_DM_4Axis_Novice":
         cfg = (
             TacticalSchedulerConfig.skilled()
-            if model == "M3_DM_4Axis_Skilled"
+            if model in SKILLED_MODELS
             else (TacticalSchedulerConfig.novice())
         )
         scheduler = TacticalModeAndAttentionScheduler(
             cfg.model_copy(
                 update={
                     "go_around_gate_agl_ft": 350.0,
+                    "flare_commit_agl_ft": 15.0 if model in SKILLED_MODELS else None,
+                    "dynamic_scan_intervals": model != "M3_Fixed_DeltaT",
                     "instability_confirm_s": mission.targets.approach_instability_hold_s,
                     "max_approach_cross_track_m": 30.0,
                     "max_approach_sink_fpm": 500.0,
