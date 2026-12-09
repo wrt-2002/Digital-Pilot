@@ -1,0 +1,1545 @@
+{
+  "experiment": "AST-LIVE-COMPARE-20261209",
+  "date_local": "2026-12-09",
+  "timezone": "Asia/Shanghai",
+  "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+  "preflight": {
+    "status": "PASS",
+    "simulator_writes": 0,
+    "autopilot": false
+  },
+  "method": {
+    "environment": "X-Plane 11 desktop, stock Laminar Research/Cessna 172SP/Cessna_172SP.acf, CYKF runway 26, autopilot off",
+    "design": "One live trial per model and condition, five models in fixed M0–M4 order. Native weather verified before setup and execution. Continuous records include early stops.",
+    "observation_window": "Observations after APPROACH_ARMING write_sent through the last observed simulator frame, including a terminal/rejected frame. Excludes scene placement and release.",
+    "endpoint_ias_minus_65_kt": "Indicated airspeed at final observation minus the common nominal approach IAS of 65 kt. Last sent instantaneous target is separately available for flare.",
+    "cross_track_m": "RunwayGeometry.to_runway_frame with positive to the left. Maximum is absolute; endpoint is signed.",
+    "descent": "Positive-downward fpm. Touchdown uses the runner measurement or adjacent airborne/ground observed VSI when ground contact is logged. Otherwise null. Max is the maximum observed descent within the observation window.",
+    "counts": "Writes/readbacks from report.json, including setup and arming. Flight-only counts separately reported. A write is a four-axis command, not four independent packets.",
+    "throttle_count": "M0/M1 count changes >1e-12 in actually sent throttle commands relative to the preceding command, starting at the scenario power. M2/M3/M4 count nonzero throttle_step_delta from the same sent commands. Procedural flare-idle slewing is excluded from the model pulse count.",
+    "texture": "digital_pilot.ast_flight_metrics: sent flight-phase commands, simulator-time zero-order hold at 0.10 s. HF ratio excludes DC. ARI is the signed peak correlation with positive lag for rudder following aileron. Steady force = mean absolute filtered pitch force over final fifth of airborne commands. PID lacks force telemetry.",
+    "release": "release_state.json verified flag, corroborated by report.safe_release_verified and independent release observations. No threshold adjustment or post-hoc exclusion of stopped runs.",
+    "interpretation": "Unequal durations, reduced spectral resolution in very short runs and one replicate per cell preclude inferential ranking."
+  },
+  "weather_presets": {
+    "2A": {
+      "wind_speed_kt": 3.0,
+      "from_true_deg_expected": 245.02293569182638,
+      "gust_increment_kt": 0.0
+    },
+    "2B_LANDING": {
+      "wind_speed_kt": 11.0,
+      "from_true_deg_expected": 155.02293569182638,
+      "gust_increment_kt": 2.0
+    }
+  },
+  "group_execution_order": [
+    "2B_LANDING",
+    "2A"
+  ],
+  "model_order": [
+    "M0_PID",
+    "M1_Vanilla_Hess",
+    "M2_PISPM_NoScheduler",
+    "M3_DM_4Axis_Skilled",
+    "M4_DM_4Axis_Novice"
+  ],
+  "trial_count": 10,
+  "verified_releases": 10,
+  "runner_pass_count": 3,
+  "runs": [
+    {
+      "run_id": "AST-CMP-2A-M0_PID",
+      "model_id": "M0_PID",
+      "scenario": "2A",
+      "started_at_utc": "2026-12-09T05:07:49.519247+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "21163f727a4cdd7483ca125ebc3fd390fe3f3ec5099e346d9ab835204a32b428",
+      "status": "FAIL",
+      "outcome": "aborted",
+      "abort_reason": "RuntimeError: control outside approved envelope: roll",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.21185302734375,
+          "gust_kt": 0.0
+        },
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.17031860351562,
+          "gust_kt": 0.0
+        }
+      ],
+      "duration_sim_s": 0.3995361328125,
+      "observations": 5,
+      "effective_wind_kt_range": [
+        3.7521791458129883,
+        3.762087106704712
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 767.4852294921875,
+        "agl_ft": 968.6556638343493,
+        "along_m": -4399.923387585241,
+        "cross_m": -119.92938249126837,
+        "ias_kt": 72.78451538085938,
+        "vsi_fpm": 305.8724060058594,
+        "on_ground": false,
+        "wind_kt": 3.762087106704712,
+        "wind_from_magnetic_deg": 255.00003051757812
+      },
+      "max_abs_cross_track_m": 120.00457366878413,
+      "terminal": {
+        "sequence": 9,
+        "time_s": 767.884765625,
+        "agl_ft": 972.2202531270065,
+        "along_m": -4385.698327593719,
+        "cross_m": -120.00457366878413,
+        "ias_kt": 72.06117248535156,
+        "vsi_fpm": 404.94189453125,
+        "on_ground": false,
+        "wind_kt": 3.7521791458129883,
+        "wind_from_magnetic_deg": 255.00003051757812
+      },
+      "endpoint_ias_minus_65_kt": 7.0611724853515625,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 0.0,
+      "touchdown_sink_fpm": null,
+      "writes_total": 6,
+      "readbacks_total": 6,
+      "flight_writes": 4,
+      "flight_readbacks": 4,
+      "maximum_axis_readback_error": {
+        "pitch": 5.364418048658948e-09,
+        "roll": 3.5762786759763188e-09,
+        "yaw": 3.525807007465076e-10,
+        "throttle": 1.2665887672014264e-08
+      },
+      "throttle_command_changes": 4,
+      "throttle_pulses": null,
+      "throttle_table_count": 4,
+      "go_around_events": [],
+      "texture_sample_count": 4,
+      "texture_uniform_samples": 4,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 1.0,
+      "sideslip_rms_deg": 0.0016713260024538185,
+      "ari_peak": 0.9707552176536202,
+      "ari_lag_s": 0.0,
+      "steady_mean_abs_pitch_force_n": null,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 1.0,
+          "roll": 1.0,
+          "yaw": 1.0,
+          "throttle": 1.0
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 0.1
+        },
+        "max_abs_sideslip_deg": 0.002033962169662118,
+        "ari_cross_correlation": 0.9707552176536202,
+        "ari_lag_s": 0.0,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": null,
+        "sideslip_rms_deg": 0.0016713260024538185,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw": 0.0,
+          "throttle": 3.333333333333333
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 3.009265538105056e-36,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 0.0008948212547693395,
+            ">3.0 Hz": 8.546147088054562e-05
+          },
+          "roll": {
+            "<0.3 Hz": 1.2037062152420224e-35,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 0.0011687461286783215,
+            ">3.0 Hz": 0.00011162314563989635
+          },
+          "yaw": {
+            "<0.3 Hz": 0.0,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 4.7612142113053265e-08,
+            ">3.0 Hz": 8.492602550540462e-10
+          },
+          "throttle": {
+            "<0.3 Hz": 0.0,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 5.936850578249857e-05,
+            ">3.0 Hz": 1.8570240463338564e-08
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "8f15101200998955d9130829579e4f74be90172a01c3ae07509e2c917f88a459",
+      "raw_directory": "test-results/runs/AST-CMP-2A-M0_PID",
+      "file_sha256": {
+        "session.json": "cf10071097d3f8dc94595f3c6d970dfa4e2a0b1584fa33e1f0f337c3e8933604",
+        "report.json": "723d3404de6c465239be464caf7b1956cd2cd8c521027b7500fb58f85e45aac6",
+        "release_state.json": "0b3c0f4366806278f52931d41394402f1e96ba6f81bb2740951b86a0ede810ad",
+        "texture.json": "134b839d4e581284e9f61549b3e3ba09961e02d43d4d66fd1551faa3eecf7ecc"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2A-M1_Vanilla_Hess",
+      "model_id": "M1_Vanilla_Hess",
+      "scenario": "2A",
+      "started_at_utc": "2026-12-09T05:07:53.919848+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "75060c4a29708cc8a61444faf17d1d3eb9fbeb1e5702be5ef6ba4e95a0e9759c",
+      "status": "FAIL",
+      "outcome": "aborted",
+      "abort_reason": "RuntimeError: High-energy approach did not re-intercept above 150 ft AGL",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.17047119140625,
+          "gust_kt": 0.0
+        },
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.1703338623047,
+          "gust_kt": 0.0
+        }
+      ],
+      "duration_sim_s": 137.7950439453125,
+      "observations": 1379,
+      "effective_wind_kt_range": [
+        2.884754180908203,
+        3.328949451446533
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 770.5371704101562,
+        "agl_ft": 967.8374563263554,
+        "along_m": -4399.186338163247,
+        "cross_m": -119.80477715011875,
+        "ias_kt": 73.27143096923828,
+        "vsi_fpm": 319.34429931640625,
+        "on_ground": false,
+        "wind_kt": 3.328949451446533,
+        "wind_from_magnetic_deg": 255.00003051757812
+      },
+      "max_abs_cross_track_m": 119.80477715011875,
+      "terminal": {
+        "sequence": 1383,
+        "time_s": 908.3322143554688,
+        "agl_ft": 149.67385239428629,
+        "along_m": 232.80915610496018,
+        "cross_m": -5.6437949386023405,
+        "ias_kt": 64.6683349609375,
+        "vsi_fpm": -343.4690856933594,
+        "on_ground": false,
+        "wind_kt": 2.9275848865509033,
+        "wind_from_magnetic_deg": 255.00003051757812
+      },
+      "endpoint_ias_minus_65_kt": -0.3316650390625,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 612.1965942382812,
+      "touchdown_sink_fpm": null,
+      "writes_total": 1380,
+      "readbacks_total": 1380,
+      "flight_writes": 1378,
+      "flight_readbacks": 1378,
+      "maximum_axis_readback_error": {
+        "pitch": 1.1632920182691464e-08,
+        "roll": 3.685297608746474e-09,
+        "yaw": 1.4585185892368457e-08,
+        "throttle": 1.4855447150186052e-08
+      },
+      "throttle_command_changes": 1378,
+      "throttle_pulses": null,
+      "throttle_table_count": 1378,
+      "go_around_events": [],
+      "texture_sample_count": 1378,
+      "texture_uniform_samples": 1378,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.007846594186729046,
+      "sideslip_rms_deg": 3.6865506153386467,
+      "ari_peak": -0.6330119651629647,
+      "ari_lag_s": -5.800000000000001,
+      "steady_mean_abs_pitch_force_n": 0.0103775522043015,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.004983579231302959,
+          "roll": 0.0009768960675783406,
+          "yaw": 0.02023892719693482,
+          "throttle": 0.007846594186729046
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 0.1
+        },
+        "max_abs_sideslip_deg": 4.652554035186768,
+        "ari_cross_correlation": -0.6330119651629647,
+        "ari_lag_s": -5.800000000000001,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": 0.0103775522043015,
+        "sideslip_rms_deg": 3.6865506153386467,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 3.73275236020334,
+          "roll": 1.4960058097312998,
+          "yaw": 0.07988380537400144,
+          "throttle": 0.007262164124909222
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.0013177292030334823,
+            "0.3–1.2 Hz": 0.00039748625067455903,
+            "1.2–3.0 Hz": 3.272725711370433e-06,
+            ">3.0 Hz": 4.216610726869931e-06
+          },
+          "roll": {
+            "<0.3 Hz": 0.000615672840167922,
+            "0.3–1.2 Hz": 7.809736410916241e-06,
+            "1.2–3.0 Hz": 1.8999714586750748e-07,
+            ">3.0 Hz": 3.2548251719454367e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 0.0014909287373718193,
+            "0.3–1.2 Hz": 7.971415705620484e-05,
+            "1.2–3.0 Hz": 1.8965310085457588e-05,
+            ">3.0 Hz": 7.802068458162605e-06
+          },
+          "throttle": {
+            "<0.3 Hz": 0.000335450688549287,
+            "0.3–1.2 Hz": 9.482814832109302e-06,
+            "1.2–3.0 Hz": 1.6765669754289793e-06,
+            ">3.0 Hz": 4.187286189611524e-07
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "f142f31bfb088170ad7251621bafd5c91ad3cc376f8924541f23e7c5dfc3c53c",
+      "raw_directory": "test-results/runs/AST-CMP-2A-M1_Vanilla_Hess",
+      "file_sha256": {
+        "session.json": "ac9dff7c7a401c77b6f9c29a051fc2742f51f6c0c674e22c4b6c6711fd38943e",
+        "report.json": "383a86c247fbed431462fd29125913bdf4a7a13fbe207b8c07098e44279cae7c",
+        "release_state.json": "0c99b73cb97c62382c4ee545e4da013427a95d1d82d8902e7d3889001a5ab50e",
+        "texture.json": "ec30ee19b59142d3737b95188f3336871ce04a24349cfcd8fe11d24bc1967c2a"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2A-M2_PISPM_NoScheduler",
+      "model_id": "M2_PISPM_NoScheduler",
+      "scenario": "2A",
+      "started_at_utc": "2026-12-09T05:10:15.892587+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "0e640284df859fca664e39d5f8e0854c65c86d0424a0550adfb4143d4fb7f6bd",
+      "status": "PASS",
+      "outcome": "approach_reacquired",
+      "abort_reason": null,
+      "measurements": {
+        "stable_reacquisition_agl_ft": 249.71634071230187,
+        "stable_duration_s": 48.40936279296875,
+        "ias_kt": 59.87648010253906,
+        "cross_track_m": 1.9304193375302816,
+        "altitude_error_ft": -26.387954075989683,
+        "max_abs_cross_track_m": 119.99383177660025,
+        "max_abs_sideslip_deg": 1.0037413835525513,
+        "throttle_discrete_steps": 23
+      },
+      "weather_readbacks": [
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.21189880371094,
+          "gust_kt": 0.0
+        },
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.1703338623047,
+          "gust_kt": 0.0
+        }
+      ],
+      "duration_sim_s": 105.60198974609375,
+      "observations": 1057,
+      "effective_wind_kt_range": [
+        2.8787310123443604,
+        2.9218671321868896
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 910.9833374023438,
+        "agl_ft": 967.1438021883989,
+        "along_m": -4399.186338163247,
+        "cross_m": -119.80477715011875,
+        "ias_kt": 72.66230773925781,
+        "vsi_fpm": 270.65020751953125,
+        "on_ground": false,
+        "wind_kt": 2.87963604927063,
+        "wind_from_magnetic_deg": 255.00003051757812
+      },
+      "max_abs_cross_track_m": 119.99383177660025,
+      "terminal": {
+        "sequence": 1061,
+        "time_s": 1016.5853271484375,
+        "agl_ft": 249.71634071230187,
+        "along_m": -1031.0968611574456,
+        "cross_m": 1.9304193375302816,
+        "ias_kt": 59.87648010253906,
+        "vsi_fpm": -380.2823486328125,
+        "on_ground": false,
+        "wind_kt": 2.9218671321868896,
+        "wind_from_magnetic_deg": 255.0000457763672
+      },
+      "endpoint_ias_minus_65_kt": -5.1235198974609375,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 579.1680297851562,
+      "touchdown_sink_fpm": null,
+      "writes_total": 1058,
+      "readbacks_total": 1058,
+      "flight_writes": 1056,
+      "flight_readbacks": 1056,
+      "maximum_axis_readback_error": {
+        "pitch": 1.487594675220194e-08,
+        "roll": 7.432098575455015e-09,
+        "yaw": 3.65785796097029e-09,
+        "throttle": 1.549720773930119e-08
+      },
+      "throttle_command_changes": 24,
+      "throttle_pulses": 23,
+      "throttle_table_count": 23,
+      "go_around_events": [],
+      "texture_sample_count": 1056,
+      "texture_uniform_samples": 1056,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.0017006868333479463,
+      "sideslip_rms_deg": 0.21654593221805832,
+      "ari_peak": 0.8670768092247811,
+      "ari_lag_s": -0.8,
+      "steady_mean_abs_pitch_force_n": 0.7776062046411945,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.004900977621551336,
+          "roll": 0.0009419828615418943,
+          "yaw": 0.0022308841804738106,
+          "throttle": 0.0017006868333479463
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 2.0
+        },
+        "max_abs_sideslip_deg": 1.0037413835525513,
+        "ari_cross_correlation": 0.8670768092247811,
+        "ari_lag_s": -0.8,
+        "trim_step_count": 4,
+        "mean_abs_pitch_force_n": 0.7776062046411945,
+        "sideslip_rms_deg": 0.21654593221805832,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 1.3459715639810426,
+          "roll": 3.6966824644549763,
+          "yaw": 3.4691943127962084,
+          "throttle": 0.02843601895734597
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.0044308813761797725,
+            "0.3–1.2 Hz": 0.003729946509649318,
+            "1.2–3.0 Hz": 1.4157502920503118e-05,
+            ">3.0 Hz": 1.599143277745813e-05
+          },
+          "roll": {
+            "<0.3 Hz": 0.0008703378611151263,
+            "0.3–1.2 Hz": 1.0559477267018414e-05,
+            "1.2–3.0 Hz": 4.3572380483351263e-07,
+            ">3.0 Hz": 3.3407043464070685e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 0.00016807448167916112,
+            "0.3–1.2 Hz": 1.508932458578609e-06,
+            "1.2–3.0 Hz": 1.7185499250890306e-07,
+            ">3.0 Hz": 1.462368236302802e-07
+          },
+          "throttle": {
+            "<0.3 Hz": 0.005283836818496514,
+            "0.3–1.2 Hz": 3.0273380795103447e-05,
+            "1.2–3.0 Hz": 5.9671570195098514e-06,
+            ">3.0 Hz": 2.4515549606908787e-06
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "0bfeab55532cb6d21d1887ae4b6d24c6cefc71f3388a124c4d56ad3988067177",
+      "raw_directory": "test-results/runs/AST-CMP-2A-M2_PISPM_NoScheduler",
+      "file_sha256": {
+        "session.json": "1ac2b75d056bd135eaf5e084aef598e304f5b2896f36509f183ee0053b3464e0",
+        "report.json": "b84ef7a498040c650df56e8a74ca216930404c72d97efbaf9023b7976b1a53c2",
+        "release_state.json": "d65667223cf308348d17feb31868977f2ee90dd539de246ef71d0a9faf5db941",
+        "texture.json": "16a092655ca47f14491499dfae2bc74f663ab04bf34a9d69b949d200c15ed808"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2A-M3_DM_4Axis_Skilled",
+      "model_id": "M3_DM_4Axis_Skilled",
+      "scenario": "2A",
+      "started_at_utc": "2026-12-09T05:12:05.632596+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "1cdcd349738bb527ecb317f51454f59c12da0fb192d35d22d93b8c83227c4f1d",
+      "status": "PASS",
+      "outcome": "approach_reacquired",
+      "abort_reason": null,
+      "measurements": {
+        "stable_reacquisition_agl_ft": 249.39241684541042,
+        "stable_duration_s": 53.5072021484375,
+        "ias_kt": 60.216453552246094,
+        "cross_track_m": -5.689940654159614,
+        "altitude_error_ft": -27.324461218707256,
+        "max_abs_cross_track_m": 120.0647291091941,
+        "max_abs_sideslip_deg": 4.245316028594971,
+        "throttle_discrete_steps": 18
+      },
+      "weather_readbacks": [
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.2004852294922,
+          "gust_kt": 0.0
+        },
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.1703338623047,
+          "gust_kt": 0.0
+        }
+      ],
+      "duration_sim_s": 105.8177490234375,
+      "observations": 1059,
+      "effective_wind_kt_range": [
+        2.878730297088623,
+        2.9218740463256836
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 1019.2513427734375,
+        "agl_ft": 967.2842751611981,
+        "along_m": -4398.62828626686,
+        "cross_m": -120.0647291091941,
+        "ias_kt": 72.54756164550781,
+        "vsi_fpm": 274.5177307128906,
+        "on_ground": false,
+        "wind_kt": 2.8796260356903076,
+        "wind_from_magnetic_deg": 255.00001525878906
+      },
+      "max_abs_cross_track_m": 120.0647291091941,
+      "terminal": {
+        "sequence": 1063,
+        "time_s": 1125.069091796875,
+        "agl_ft": 249.39241684541042,
+        "along_m": -1023.7787660822092,
+        "cross_m": -5.689940654159614,
+        "ias_kt": 60.216453552246094,
+        "vsi_fpm": -367.89410400390625,
+        "on_ground": false,
+        "wind_kt": 2.9218740463256836,
+        "wind_from_magnetic_deg": 255.0000457763672
+      },
+      "endpoint_ias_minus_65_kt": -4.783546447753906,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 606.81201171875,
+      "touchdown_sink_fpm": null,
+      "writes_total": 1060,
+      "readbacks_total": 1060,
+      "flight_writes": 1058,
+      "flight_readbacks": 1058,
+      "maximum_axis_readback_error": {
+        "pitch": 1.4653129265518317e-08,
+        "roll": 6.939933322458458e-09,
+        "yaw": 1.489427148282374e-08,
+        "throttle": 1.4305114759416426e-08
+      },
+      "throttle_command_changes": 19,
+      "throttle_pulses": 18,
+      "throttle_table_count": 18,
+      "go_around_events": [],
+      "texture_sample_count": 1058,
+      "texture_uniform_samples": 1058,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.0027323801269636327,
+      "sideslip_rms_deg": 3.603048905321922,
+      "ari_peak": -0.4074384291063436,
+      "ari_lag_s": -4.5,
+      "steady_mean_abs_pitch_force_n": 0.8101785915976073,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.004401847060365536,
+          "roll": 0.0007508286707178449,
+          "yaw": 0.008296844316013555,
+          "throttle": 0.0027323801269636327
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.2,
+          "throttle": 1.9000000000000001
+        },
+        "max_abs_sideslip_deg": 4.245316028594971,
+        "ari_cross_correlation": -0.4074384291063436,
+        "ari_lag_s": -4.5,
+        "trim_step_count": 2,
+        "mean_abs_pitch_force_n": 0.8101785915976073,
+        "sideslip_rms_deg": 3.603048905321922,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 1.2298959318826868,
+          "roll": 3.727530747398297,
+          "yaw": 0.7757805108798486,
+          "throttle": 0.028382213812677387
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.004098046034898101,
+            "0.3–1.2 Hz": 0.006204809490550253,
+            "1.2–3.0 Hz": 1.3071753834546988e-05,
+            ">3.0 Hz": 1.3506806839008012e-05
+          },
+          "roll": {
+            "<0.3 Hz": 0.0008403108132382551,
+            "0.3–1.2 Hz": 1.4673423673547061e-05,
+            "1.2–3.0 Hz": 2.7909298930330713e-07,
+            ">3.0 Hz": 3.3070662936086253e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 0.004898214988431444,
+            "0.3–1.2 Hz": 0.00010459847485967235,
+            "1.2–3.0 Hz": 2.4235982467697296e-05,
+            ">3.0 Hz": 1.0072824167193555e-05
+          },
+          "throttle": {
+            "<0.3 Hz": 0.006201057814999307,
+            "0.3–1.2 Hz": 4.861949044761553e-05,
+            "1.2–3.0 Hz": 9.512650190899696e-06,
+            ">3.0 Hz": 4.025923422760496e-06
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "cca8a0854638f29b2c1fc08f5c372a680fda6f0d8f476d31b79e48a16410b83e",
+      "raw_directory": "test-results/runs/AST-CMP-2A-M3_DM_4Axis_Skilled",
+      "file_sha256": {
+        "session.json": "179e59bada224f77601b44a2f233806551f82601413ea0aee3a37307ef3a5ccd",
+        "report.json": "5c73c1f88b3cf63c8f02f1936881ba476bf097b725382e0bf5bcddc3be0e5fd2",
+        "release_state.json": "4acb83326ab9507aea526227faebc8a7818af48da05f79d2fda1b038a5728dff",
+        "texture.json": "e467d25434fc54963e5fe543c8ce4d2f9a25315055ee0c10ea3dd60611ccf176"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2A-M4_DM_4Axis_Novice",
+      "model_id": "M4_DM_4Axis_Novice",
+      "scenario": "2A",
+      "started_at_utc": "2026-12-09T05:13:55.590149+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "e45b62adb260372f6c3c9a2339a587e2155682ff1aa89b1468d5aad5ba843e99",
+      "status": "FAIL",
+      "outcome": "aborted",
+      "abort_reason": "RuntimeError: state outside approved envelope: vertical_speed.fpm",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.2005615234375,
+          "gust_kt": 0.0
+        },
+        {
+          "speed_kt": 3.0,
+          "heading_true_deg": 245.1703338623047,
+          "gust_kt": 0.0
+        }
+      ],
+      "duration_sim_s": 5.31396484375,
+      "observations": 54,
+      "effective_wind_kt_range": [
+        2.8787264823913574,
+        2.8808982372283936
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 1127.73583984375,
+        "agl_ft": 967.3213207776884,
+        "along_m": -4398.4492887060205,
+        "cross_m": -119.68017182538074,
+        "ias_kt": 72.54068756103516,
+        "vsi_fpm": 275.9715881347656,
+        "on_ground": false,
+        "wind_kt": 2.879624128341675,
+        "wind_from_magnetic_deg": 255.00001525878906
+      },
+      "max_abs_cross_track_m": 120.0153156594331,
+      "terminal": {
+        "sequence": 58,
+        "time_s": 1133.0498046875,
+        "agl_ft": 944.2080600330302,
+        "along_m": -4215.481094642553,
+        "cross_m": -113.19464171976347,
+        "ias_kt": 65.84490966796875,
+        "vsi_fpm": -907.2249145507812,
+        "on_ground": false,
+        "wind_kt": 2.8808982372283936,
+        "wind_from_magnetic_deg": 255.00003051757812
+      },
+      "endpoint_ias_minus_65_kt": 0.84490966796875,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 907.2249145507812,
+      "touchdown_sink_fpm": null,
+      "writes_total": 55,
+      "readbacks_total": 55,
+      "flight_writes": 53,
+      "flight_readbacks": 53,
+      "maximum_axis_readback_error": {
+        "pitch": 1.4758758826172169e-08,
+        "roll": 7.231135190632898e-09,
+        "yaw": 4.407831252772887e-10,
+        "throttle": 1.3113021835042815e-08
+      },
+      "throttle_command_changes": 4,
+      "throttle_pulses": 2,
+      "throttle_table_count": 2,
+      "go_around_events": [],
+      "texture_sample_count": 53,
+      "texture_uniform_samples": 53,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.12140373562408308,
+      "sideslip_rms_deg": 0.43922848440334145,
+      "ari_peak": 0.8169859297317063,
+      "ari_lag_s": 0.0,
+      "steady_mean_abs_pitch_force_n": 0.7596067189957778,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.03704490954884339,
+          "roll": 0.0034162229271017534,
+          "yaw": 0.13087316353429124,
+          "throttle": 0.12140373562408308
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 2.45
+        },
+        "max_abs_sideslip_deg": 0.7800140976905823,
+        "ari_cross_correlation": 0.8169859297317063,
+        "ari_lag_s": 0.0,
+        "trim_step_count": 1,
+        "mean_abs_pitch_force_n": 0.7596067189957778,
+        "sideslip_rms_deg": 0.43922848440334145,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 0.9615384615384615,
+          "roll": 0.9615384615384615,
+          "yaw": 4.8076923076923075,
+          "throttle": 0.0
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.015528400356507852,
+            "0.3–1.2 Hz": 0.0073162848491737705,
+            "1.2–3.0 Hz": 0.0003880978094596928,
+            ">3.0 Hz": 0.00017822667039601756
+          },
+          "roll": {
+            "<0.3 Hz": 0.002510197331932183,
+            "0.3–1.2 Hz": 0.00011124477677059249,
+            "1.2–3.0 Hz": 5.486435901508197e-06,
+            ">3.0 Hz": 1.649113757204535e-06
+          },
+          "yaw": {
+            "<0.3 Hz": 9.380764659107072e-06,
+            "0.3–1.2 Hz": 2.9010018757684977e-06,
+            "1.2–3.0 Hz": 1.0837857558579163e-06,
+            ">3.0 Hz": 6.454428569480176e-07
+          },
+          "throttle": {
+            "<0.3 Hz": 0.0006846575121663225,
+            "0.3–1.2 Hz": 0.0005962781089537067,
+            "1.2–3.0 Hz": 9.240242087627593e-05,
+            ">3.0 Hz": 4.212344940479949e-05
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "648d449910f5b8e57332e6d4e75cc35c0622cd3b1df05813b4fb90211bada391",
+      "raw_directory": "test-results/runs/AST-CMP-2A-M4_DM_4Axis_Novice",
+      "file_sha256": {
+        "session.json": "e9656886ddb7cbf0d4858178d00c60aa3d760fd6b81661b91cd92d6b04781365",
+        "report.json": "c72ce252b82e45a87311bcb6d4d0a8bece7cd77906ffed6d206b675a595c21a1",
+        "release_state.json": "80b42a77f9853acdf3daefd5b1466b1e4cf4f68f2f12aa7da2788b2b4f95362e",
+        "texture.json": "3f20b09172149094bdaa62602f7a4885af46f5813038d3f6678685251eb28425"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2BL-M0_PID",
+      "model_id": "M0_PID",
+      "scenario": "2B_LANDING",
+      "started_at_utc": "2026-12-09T04:50:58.648408+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "21163f727a4cdd7483ca125ebc3fd390fe3f3ec5099e346d9ab835204a32b428",
+      "status": "FAIL",
+      "outcome": "aborted",
+      "abort_reason": "RuntimeError: control outside approved envelope: roll",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.20999145507812,
+          "gust_kt": 2.0
+        },
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.16554260253906,
+          "gust_kt": 2.0
+        }
+      ],
+      "duration_sim_s": 0.38973236083984375,
+      "observations": 5,
+      "effective_wind_kt_range": [
+        11.727928161621094,
+        11.81385612487793
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 107.11180877685547,
+        "agl_ft": 900.0903352315948,
+        "along_m": -4907.083144119695,
+        "cross_m": -14.70666040315541,
+        "ias_kt": 61.278167724609375,
+        "vsi_fpm": -589.2860107421875,
+        "on_ground": false,
+        "wind_kt": 11.81385612487793,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "max_abs_cross_track_m": 16.9644782199764,
+      "terminal": {
+        "sequence": 9,
+        "time_s": 107.50154113769531,
+        "agl_ft": 895.9501371573107,
+        "along_m": -4893.1952599113465,
+        "cross_m": -16.9644782199764,
+        "ias_kt": 62.857051849365234,
+        "vsi_fpm": -619.30859375,
+        "on_ground": false,
+        "wind_kt": 11.727928161621094,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "endpoint_ias_minus_65_kt": -2.1429481506347656,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 619.30859375,
+      "touchdown_sink_fpm": null,
+      "writes_total": 6,
+      "readbacks_total": 6,
+      "flight_writes": 4,
+      "flight_readbacks": 4,
+      "maximum_axis_readback_error": {
+        "pitch": 5.364418048658948e-09,
+        "roll": 3.5762786759763188e-09,
+        "yaw": 5.304822900398243e-11,
+        "throttle": 1.2551929717830035e-08
+      },
+      "throttle_command_changes": 4,
+      "throttle_pulses": null,
+      "throttle_table_count": 4,
+      "go_around_events": [],
+      "texture_sample_count": 4,
+      "texture_uniform_samples": 3,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 1.0,
+      "sideslip_rms_deg": 0.09635415497674531,
+      "ari_peak": 1.0,
+      "ari_lag_s": 0.0,
+      "steady_mean_abs_pitch_force_n": null,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 1.0,
+          "roll": 1.0,
+          "yaw": 1.0,
+          "throttle": 1.0
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 0.1
+        },
+        "max_abs_sideslip_deg": 0.10218478739261627,
+        "ari_cross_correlation": 1.0,
+        "ari_lag_s": 0.0,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": null,
+        "sideslip_rms_deg": 0.09635415497674531,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw": 0.0,
+          "throttle": 0.0
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 1.3374513502689137e-36,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 0.0,
+            ">3.0 Hz": 0.00025694100199163776
+          },
+          "roll": {
+            "<0.3 Hz": 0.0,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 0.0,
+            ">3.0 Hz": 0.0003355964107645883
+          },
+          "yaw": {
+            "<0.3 Hz": 1.306104834246986e-39,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 0.0,
+            ">3.0 Hz": 4.505120258388094e-07
+          },
+          "throttle": {
+            "<0.3 Hz": 0.0,
+            "0.3–1.2 Hz": 0.0,
+            "1.2–3.0 Hz": 0.0,
+            ">3.0 Hz": 1.1921710079299667e-05
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "a54c9a9bf8e06a8bcd7edc2db70052329017bdb914a676888e496079a58142bf",
+      "raw_directory": "test-results/runs/AST-CMP-2BL-M0_PID",
+      "file_sha256": {
+        "session.json": "97a3bae60983fd1bc7be5f0133547856f526b89a1e017ccd0d96fc8ee1016879",
+        "report.json": "2e3a93b0753e62d83072a6b7e3bac13db9d5723c5ec8717e4ffbae4143447d05",
+        "release_state.json": "fdcfcf6d30aae5ccdf0c59d7ff137ff39844cf9e3f2e0c0e3df0c262d7cb4c8e",
+        "texture.json": "3bab3559c04bf60a9679d3754c6c57df139e55c85f8c59a8e36c9098bb08b6fd"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2BL-M1_Vanilla_Hess",
+      "model_id": "M1_Vanilla_Hess",
+      "scenario": "2B_LANDING",
+      "started_at_utc": "2026-12-09T04:51:03.081273+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "75060c4a29708cc8a61444faf17d1d3eb9fbeb1e5702be5ef6ba4e95a0e9759c",
+      "status": "FAIL",
+      "outcome": "aborted",
+      "abort_reason": "RuntimeError: Flare requested outside the landing corridor",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.1656951904297,
+          "gust_kt": 2.0
+        },
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.16552734375,
+          "gust_kt": 2.0
+        }
+      ],
+      "duration_sim_s": 168.51919555664062,
+      "observations": 1685,
+      "effective_wind_kt_range": [
+        10.80611801147461,
+        12.535337448120117
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 110.13873291015625,
+        "agl_ft": 913.0108450304892,
+        "along_m": -4908.199238013516,
+        "cross_m": -14.18676109613807,
+        "ias_kt": 63.501686096191406,
+        "vsi_fpm": -279.07635498046875,
+        "on_ground": false,
+        "wind_kt": 11.409624099731445,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "max_abs_cross_track_m": 35.282155865212644,
+      "terminal": {
+        "sequence": 1689,
+        "time_s": 278.6579284667969,
+        "agl_ft": 27.903265214543104,
+        "along_m": 988.1681281061758,
+        "cross_m": -5.616039665606195,
+        "ias_kt": 64.22440338134766,
+        "vsi_fpm": -285.63671875,
+        "on_ground": false,
+        "wind_kt": 12.277874946594238,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "endpoint_ias_minus_65_kt": -0.7755966186523438,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 355.8626708984375,
+      "touchdown_sink_fpm": null,
+      "writes_total": 1686,
+      "readbacks_total": 1686,
+      "flight_writes": 1684,
+      "flight_readbacks": 1684,
+      "maximum_axis_readback_error": {
+        "pitch": 1.6000014507744353e-09,
+        "roll": 3.6766637234730837e-09,
+        "yaw": 1.4747290721928152e-08,
+        "throttle": 2.9775598875403375e-08
+      },
+      "throttle_command_changes": 1684,
+      "throttle_pulses": null,
+      "throttle_table_count": 1684,
+      "go_around_events": [],
+      "texture_sample_count": 1684,
+      "texture_uniform_samples": 1685,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.0001530951761013625,
+      "sideslip_rms_deg": 3.6554425104903028,
+      "ari_peak": -0.5928173725326799,
+      "ari_lag_s": -8.6,
+      "steady_mean_abs_pitch_force_n": 0.07324164751896436,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.004916916009990658,
+          "roll": 0.0007615798675426446,
+          "yaw": 0.02218879168274296,
+          "throttle": 0.0001530951761013625
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 0.1
+        },
+        "max_abs_sideslip_deg": 4.684884548187256,
+        "ari_cross_correlation": -0.5928173725326799,
+        "ari_lag_s": -8.6,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": 0.07324164751896436,
+        "sideslip_rms_deg": 3.6554425104903028,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 4.483372921615202,
+          "roll": 1.5142517814726841,
+          "yaw": 0.029691211401425176,
+          "throttle": 0.0059382422802850355
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.00016349044517548463,
+            "0.3–1.2 Hz": 4.488637202732675e-06,
+            "1.2–3.0 Hz": 4.5015605678782105e-07,
+            ">3.0 Hz": 2.673888357096381e-07
+          },
+          "roll": {
+            "<0.3 Hz": 0.0007494889137201744,
+            "0.3–1.2 Hz": 1.0077435053002665e-05,
+            "1.2–3.0 Hz": 2.262729511868273e-07,
+            ">3.0 Hz": 3.139167762438441e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 0.0011097779033188574,
+            "0.3–1.2 Hz": 6.651674588069637e-05,
+            "1.2–3.0 Hz": 1.533469107218123e-05,
+            ">3.0 Hz": 6.501065734388006e-06
+          },
+          "throttle": {
+            "<0.3 Hz": 0.00027815229538547806,
+            "0.3–1.2 Hz": 1.142766069357153e-07,
+            "1.2–3.0 Hz": 2.4065179064240482e-08,
+            ">3.0 Hz": 1.0724220075709265e-08
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "709cc171e3dc8be411e70c54424de4b62e7db82b62c429c7d7ad07c76db21b21",
+      "raw_directory": "test-results/runs/AST-CMP-2BL-M1_Vanilla_Hess",
+      "file_sha256": {
+        "session.json": "f1d70696bc2ae29b715fcfab99ad779b7fee487a57de5b85660b68b95eef0bca",
+        "report.json": "fee69c3fe37a89a457a0a432823e746f2979e6f7ab6f2124503818e523b296c4",
+        "release_state.json": "795a6ef32e77741e10803429202df34a9940c523e8c08d5adaef68909af1d9d9",
+        "texture.json": "d589b7daf4ed10ad75ae0c4135d06d2169c8162e4403805b445b4ff1867249bd"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2BL-M2_PISPM_NoScheduler",
+      "model_id": "M2_PISPM_NoScheduler",
+      "scenario": "2B_LANDING",
+      "started_at_utc": "2026-12-09T04:53:55.671473+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "0e640284df859fca664e39d5f8e0854c65c86d0424a0550adfb4143d4fb7f6bd",
+      "status": "PASS",
+      "outcome": "qualified_touchdown",
+      "abort_reason": null,
+      "measurements": {
+        "touchdown_along_m": 604.5868008150715,
+        "touchdown_cross_track_m": -6.624223213196331,
+        "touchdown_sink_fpm": 217.6171875,
+        "throttle_discrete_steps": 13
+      },
+      "weather_readbacks": [
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.2187042236328,
+          "gust_kt": 2.0
+        },
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.16554260253906,
+          "gust_kt": 2.0
+        }
+      ],
+      "duration_sim_s": 163.38580322265625,
+      "observations": 1635,
+      "effective_wind_kt_range": [
+        5.28858757019043,
+        12.422164916992188
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 281.3277893066406,
+        "agl_ft": 911.4885705626066,
+        "along_m": -4906.904161020961,
+        "cross_m": -14.322096382598147,
+        "ias_kt": 63.71775436401367,
+        "vsi_fpm": -299.5716552734375,
+        "on_ground": false,
+        "wind_kt": 11.918197631835938,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "max_abs_cross_track_m": 33.62173572004326,
+      "terminal": {
+        "sequence": 1639,
+        "time_s": 444.7135925292969,
+        "agl_ft": 0.3347425108023893,
+        "along_m": 604.5868008150715,
+        "cross_m": -6.624223213196331,
+        "ias_kt": 48.38928985595703,
+        "vsi_fpm": -217.6171875,
+        "on_ground": true,
+        "wind_kt": 5.28858757019043,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "endpoint_ias_minus_65_kt": -16.61071014404297,
+      "last_sent_target_ias_kt": 65.0,
+      "max_descent_fpm": 404.5411682128906,
+      "touchdown_sink_fpm": 217.6171875,
+      "writes_total": 1636,
+      "readbacks_total": 1636,
+      "flight_writes": 1634,
+      "flight_readbacks": 1634,
+      "maximum_axis_readback_error": {
+        "pitch": 1.4744454157611386e-08,
+        "roll": 6.701441401801844e-09,
+        "yaw": 1.4898510203309456e-08,
+        "throttle": 1.3113021779531664e-08
+      },
+      "throttle_command_changes": 19,
+      "throttle_pulses": 13,
+      "throttle_table_count": 13,
+      "go_around_events": [],
+      "texture_sample_count": 1634,
+      "texture_uniform_samples": 1633,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.0071320070209106275,
+      "sideslip_rms_deg": 3.6470612015318307,
+      "ari_peak": -0.5784442422234426,
+      "ari_lag_s": -6.0,
+      "steady_mean_abs_pitch_force_n": 0.5722064731470773,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.013614230911542206,
+          "roll": 0.0016892947355127016,
+          "yaw": 0.011174731956137416,
+          "throttle": 0.0071320070209106275
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.30000000000000004,
+          "throttle": 2.05
+        },
+        "max_abs_sideslip_deg": 4.199112415313721,
+        "ari_cross_correlation": -0.5784442422234426,
+        "ari_lag_s": -6.0,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": 0.5722064731470773,
+        "sideslip_rms_deg": 3.6470612015318307,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 2.1997549019607843,
+          "roll": 3.5049019607843133,
+          "yaw": 0.9068627450980391,
+          "throttle": 0.012254901960784312
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.002192027223525871,
+            "0.3–1.2 Hz": 0.00032980580022048435,
+            "1.2–3.0 Hz": 1.9671746749051353e-05,
+            ">3.0 Hz": 8.505027078805223e-06
+          },
+          "roll": {
+            "<0.3 Hz": 0.000541090486611528,
+            "0.3–1.2 Hz": 4.788269871913052e-06,
+            "1.2–3.0 Hz": 3.882033602829057e-07,
+            ">3.0 Hz": 4.6098462562385177e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 0.0023663522992443935,
+            "0.3–1.2 Hz": 7.35540605885413e-05,
+            "1.2–3.0 Hz": 1.5153217709724018e-05,
+            ">3.0 Hz": 6.488752978849012e-06
+          },
+          "throttle": {
+            "<0.3 Hz": 0.009646402352991697,
+            "0.3–1.2 Hz": 0.00029336506015846097,
+            "1.2–3.0 Hz": 4.209703470894045e-05,
+            ">3.0 Hz": 1.6912511052221544e-05
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "9d5c618be1520e2e15432c4afe9831aba906826bd188ab0db7c316d8e564b9b9",
+      "raw_directory": "test-results/runs/AST-CMP-2BL-M2_PISPM_NoScheduler",
+      "file_sha256": {
+        "session.json": "a2d6e2efa61efa22e74e8690ce01d4c0f50240a8abc12ca4c18113c7dcf288aa",
+        "report.json": "b2db3cbec9b2919ac183b278a3fd11b331d5a45a240a4553993e875bdb4bb146",
+        "release_state.json": "eb209f36a37390409df6c3004c471b900e7b425ea3c4a8208e0854f3629c2e2a",
+        "texture.json": "aaf040c6aac55e79f943afd13f755ac684d989c657a8f07fa2e4b9c53a90c58b"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2BL-M3_DM_4Axis_Skilled",
+      "model_id": "M3_DM_4Axis_Skilled",
+      "scenario": "2B_LANDING",
+      "started_at_utc": "2026-12-09T04:56:43.371517+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "1cdcd349738bb527ecb317f51454f59c12da0fb192d35d22d93b8c83227c4f1d",
+      "status": "FAIL",
+      "outcome": "go_around_triggered",
+      "abort_reason": "RuntimeError: Approach required a go-around: airspeed",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.21524047851562,
+          "gust_kt": 2.0
+        },
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.16554260253906,
+          "gust_kt": 2.0
+        }
+      ],
+      "duration_sim_s": 162.40301513671875,
+      "observations": 1625,
+      "effective_wind_kt_range": [
+        9.488661766052246,
+        12.03508472442627
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 447.3685302734375,
+        "agl_ft": 905.0259127042519,
+        "along_m": -4907.999157228832,
+        "cross_m": -15.215838807177533,
+        "ias_kt": 62.75501251220703,
+        "vsi_fpm": -467.48919677734375,
+        "on_ground": false,
+        "wind_kt": 10.81065845489502,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "max_abs_cross_track_m": 42.40398327187313,
+      "terminal": {
+        "sequence": 1629,
+        "time_s": 609.7715454101562,
+        "agl_ft": 9.237742955879247,
+        "along_m": 578.7200760591793,
+        "cross_m": -6.7413630637305175,
+        "ias_kt": 49.26627731323242,
+        "vsi_fpm": -202.04844665527344,
+        "on_ground": false,
+        "wind_kt": 9.488661766052246,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "endpoint_ias_minus_65_kt": -15.733722686767578,
+      "last_sent_target_ias_kt": 58.41781849800777,
+      "max_descent_fpm": 563.0017700195312,
+      "touchdown_sink_fpm": null,
+      "writes_total": 1626,
+      "readbacks_total": 1626,
+      "flight_writes": 1624,
+      "flight_readbacks": 1624,
+      "maximum_axis_readback_error": {
+        "pitch": 1.4379862633973062e-08,
+        "roll": 7.2947123341826625e-09,
+        "yaw": 1.4900055522737432e-08,
+        "throttle": 1.4305114759416426e-08
+      },
+      "throttle_command_changes": 15,
+      "throttle_pulses": 8,
+      "throttle_table_count": 8,
+      "go_around_events": [
+        {
+          "trigger_agl_ft": 9.237742955879247,
+          "reason": "airspeed",
+          "ias_kt": 49.26627731323242,
+          "sink_fpm": 202.04844665527344,
+          "headwind_kt": 0.16559998168705697,
+          "cross_track_m": -6.7413630637305175,
+          "recommended_flap_ratio": 0.333
+        }
+      ],
+      "texture_sample_count": 1624,
+      "texture_uniform_samples": 1624,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.007955217400199154,
+      "sideslip_rms_deg": 3.6918781527016424,
+      "ari_peak": -0.6417672012862906,
+      "ari_lag_s": -9.1,
+      "steady_mean_abs_pitch_force_n": 0.45899601210555757,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.008020699267398434,
+          "roll": 0.0009125884205770327,
+          "yaw": 0.016915459106670416,
+          "throttle": 0.007955217400199154
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.30000000000000004,
+          "throttle": 5.0
+        },
+        "max_abs_sideslip_deg": 4.530097961425781,
+        "ari_cross_correlation": -0.6417672012862906,
+        "ari_lag_s": -9.1,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": 0.45899601210555757,
+        "sideslip_rms_deg": 3.6918781527016424,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 2.920517560073937,
+          "roll": 5.095502156500308,
+          "yaw": 0.918052988293284,
+          "throttle": 0.018484288354898334
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.002848314850256115,
+            "0.3–1.2 Hz": 0.0018076340415895539,
+            "1.2–3.0 Hz": 2.0900208771635806e-05,
+            ">3.0 Hz": 1.1152890688319995e-05
+          },
+          "roll": {
+            "<0.3 Hz": 0.000589461721654603,
+            "0.3–1.2 Hz": 3.6809689308608838e-06,
+            "1.2–3.0 Hz": 2.9040675327865176e-07,
+            ">3.0 Hz": 1.96540235315042e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 0.0015553480436244864,
+            "0.3–1.2 Hz": 7.446383376700666e-05,
+            "1.2–3.0 Hz": 1.6359420136139885e-05,
+            ">3.0 Hz": 6.564582531875758e-06
+          },
+          "throttle": {
+            "<0.3 Hz": 0.00856150241455369,
+            "0.3–1.2 Hz": 0.0002898410282793628,
+            "1.2–3.0 Hz": 4.2265861278218906e-05,
+            ">3.0 Hz": 1.6106795510175916e-05
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "59d4360aea11e6b573afc8a3b8fb83d71b279488dbead472ec7bc7f0897716d4",
+      "raw_directory": "test-results/runs/AST-CMP-2BL-M3_DM_4Axis_Skilled",
+      "file_sha256": {
+        "session.json": "801c97cdfc864366ad99abbd181533708a32d608da7ad92bb49885f5c5b74d01",
+        "report.json": "407b583afa54987dad8f28670f8b94768f7beff53005a5824082322e0b8b05ce",
+        "release_state.json": "6c9323f24b0f09e59253f3eceece4a0e02b9277abbe9593ae7ec2efd2aa3818e",
+        "texture.json": "00b8a7381b4c491fb3972e3c7731215d6db98defd30547cbe001fa16cf3d3629"
+      }
+    },
+    {
+      "run_id": "AST-CMP-2BL-M4_DM_4Axis_Novice",
+      "model_id": "M4_DM_4Axis_Novice",
+      "scenario": "2B_LANDING",
+      "started_at_utc": "2026-12-09T04:59:29.976445+00:00",
+      "tested_commit": "ad62ddcd76a56391d31c7199f73aa6f7057f0eed",
+      "controller_profile": "phase5_benchmark",
+      "controller_sha256": "e45b62adb260372f6c3c9a2339a587e2155682ff1aa89b1468d5aad5ba843e99",
+      "status": "FAIL",
+      "outcome": "aborted",
+      "abort_reason": "RuntimeError: control rate outside approved envelope: yaw",
+      "measurements": {},
+      "weather_readbacks": [
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.2150115966797,
+          "gust_kt": 2.0
+        },
+        {
+          "speed_kt": 11.0,
+          "heading_true_deg": 155.16552734375,
+          "gust_kt": 2.0
+        }
+      ],
+      "duration_sim_s": 152.4075927734375,
+      "observations": 1525,
+      "effective_wind_kt_range": [
+        10.754598617553711,
+        12.561966896057129
+      ],
+      "first_approach_observation": {
+        "sequence": 5,
+        "time_s": 612.4317626953125,
+        "agl_ft": 908.0824764345547,
+        "along_m": -4908.378221077018,
+        "cross_m": -14.571325133107393,
+        "ias_kt": 62.29838943481445,
+        "vsi_fpm": -393.9952392578125,
+        "on_ground": false,
+        "wind_kt": 11.358904838562012,
+        "wind_from_magnetic_deg": 165.0
+      },
+      "max_abs_cross_track_m": 36.11809023405044,
+      "terminal": {
+        "sequence": 1529,
+        "time_s": 764.83935546875,
+        "agl_ft": 24.787802395759012,
+        "along_m": 229.37717548068935,
+        "cross_m": 1.5701476538191628,
+        "ias_kt": 60.2177619934082,
+        "vsi_fpm": -351.24249267578125,
+        "on_ground": false,
+        "wind_kt": 11.781437873840332,
+        "wind_from_magnetic_deg": 165.00001525878906
+      },
+      "endpoint_ias_minus_65_kt": -4.782238006591797,
+      "last_sent_target_ias_kt": 64.0598624253742,
+      "max_descent_fpm": 638.6754760742188,
+      "touchdown_sink_fpm": null,
+      "writes_total": 1526,
+      "readbacks_total": 1526,
+      "flight_writes": 1524,
+      "flight_readbacks": 1524,
+      "maximum_axis_readback_error": {
+        "pitch": 1.4521461144667569e-08,
+        "roll": 6.993595230708749e-09,
+        "yaw": 2.9865870054823773e-09,
+        "throttle": 1.4305114703905275e-08
+      },
+      "throttle_command_changes": 8,
+      "throttle_pulses": 2,
+      "throttle_table_count": 2,
+      "go_around_events": [],
+      "texture_sample_count": 1524,
+      "texture_uniform_samples": 1524,
+      "texture_dt_s": 0.1,
+      "throttle_high_frequency_ratio": 0.06678614599627614,
+      "sideslip_rms_deg": 0.3660405226134636,
+      "ari_peak": 0.6346196156976613,
+      "ari_lag_s": -0.30000000000000004,
+      "steady_mean_abs_pitch_force_n": 0.6897096924973026,
+      "texture_metrics": {
+        "psd_high_freq_ratio": {
+          "pitch": 0.002460769014759553,
+          "roll": 0.0009197762146897194,
+          "yaw": 0.2679280999930243,
+          "throttle": 0.06678614599627614
+        },
+        "dwell_median_s": {
+          "pitch": 0.1,
+          "roll": 0.1,
+          "yaw": 0.1,
+          "throttle": 69.7
+        },
+        "max_abs_sideslip_deg": 1.4389821290969849,
+        "ari_cross_correlation": 0.6346196156976613,
+        "ari_lag_s": -0.30000000000000004,
+        "trim_step_count": 0,
+        "mean_abs_pitch_force_n": 0.6897096924973026,
+        "sideslip_rms_deg": 0.3660405226134636,
+        "control_zero_crossing_rate_hz": {
+          "pitch": 3.322390019697964,
+          "roll": 2.4819435325016412,
+          "yaw": 5.508864084044649,
+          "throttle": 0.0
+        },
+        "control_psd_band_power": {
+          "pitch": {
+            "<0.3 Hz": 0.004584521905277344,
+            "0.3–1.2 Hz": 0.0003726561164317555,
+            "1.2–3.0 Hz": 7.433924597164383e-06,
+            ">3.0 Hz": 3.2034488375730594e-06
+          },
+          "roll": {
+            "<0.3 Hz": 0.0035228727790844157,
+            "0.3–1.2 Hz": 2.6654971620676628e-05,
+            "1.2–3.0 Hz": 2.5285860794110556e-06,
+            ">3.0 Hz": 2.8734998417834335e-07
+          },
+          "yaw": {
+            "<0.3 Hz": 8.79772762486258e-06,
+            "0.3–1.2 Hz": 3.414085191383851e-06,
+            "1.2–3.0 Hz": 2.6344759492086465e-06,
+            ">3.0 Hz": 1.1963099260678517e-06
+          },
+          "throttle": {
+            "<0.3 Hz": 0.0008987343499573925,
+            "0.3–1.2 Hz": 7.687299240661245e-05,
+            "1.2–3.0 Hz": 4.190542007250784e-05,
+            ">3.0 Hz": 1.4249777032350495e-05
+          }
+        }
+      },
+      "release_verified": true,
+      "release_authority": "RELEASED",
+      "release_errors": [],
+      "release_observation_count": 2,
+      "audit_sha256": "694d30e631b0222c196b5b9d4d87ddcaa97ead4324a0ea7fd5c62f2e32d92674",
+      "raw_directory": "test-results/runs/AST-CMP-2BL-M4_DM_4Axis_Novice",
+      "file_sha256": {
+        "session.json": "cc349adf61eeaec12d4061efea5d2cf0fcdf2782f0f6131a5c803e8b8588fb76",
+        "report.json": "35ea660eb2ba590d5cd97a0d6703bab6f8d618a16b072869d2ea3dc9883af9ef",
+        "release_state.json": "62dc4bcc51b5bc4fdb4894409bc82d773eac7f7e4c6a5c364bd3f5bd60b28887",
+        "texture.json": "fc3d7d001d75742c8e8d4efaf0beefcf6e506370422301cdfea0a1a11ccf6601"
+      }
+    }
+  ]
+}
